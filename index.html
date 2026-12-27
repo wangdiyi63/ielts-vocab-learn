@@ -20,6 +20,7 @@
         <button type="button" class="streak-pill" id="streakPill" title="查看近7天打卡与统计">🔥 <span id="streakDays">0</span>天</button>
       </div>
       <div class="top-actions">
+        <button type="button" class="chip-btn active" id="openAddWordBtn">+ 录词</button>
         <button type="button" class="chip-btn" id="themeToggleBtn" title="切换深浅色护眼模式">🌙</button>
         <button type="button" class="chip-btn" id="drawerToggleBtn">筛选</button>
       </div>
@@ -186,6 +187,63 @@
         <h2 id="sprintTitle">本关 10 词完成！</h2>
         <p id="sprintDesc">手感火热，趁热再来 10 个？</p>
         <button type="button" class="primary-cta" id="sprintContinueBtn">继续下一组 10 词 →</button>
+      </div>
+    </div>
+
+    <div class="modal-overlay hidden" id="addWordOverlay">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="addModalTitle">录入自己的生词</h2>
+          <button type="button" class="icon-btn" id="closeAddWordBtn" title="关闭">✕</button>
+        </div>
+
+        <div class="segmented" id="addTabSwitch">
+          <button type="button" class="seg-btn active" data-addtab="single" style="flex:1;justify-content:center;">单条录入</button>
+          <button type="button" class="seg-btn" data-addtab="batch" style="flex:1;justify-content:center;">批量粘贴</button>
+        </div>
+
+        <div id="singleAddForm" class="form-grid">
+          <label class="form-label">英文单词 *
+            <div class="field-row">
+              <input type="text" id="cwWord" placeholder="如 ubiquitous" autocomplete="off" />
+              <button type="button" class="lookup-btn" id="cwLookupBtn">自动补全</button>
+            </div>
+          </label>
+          <label class="form-label">中文释义 *
+            <input type="text" id="cwMeaning" placeholder="如 adj. 无处不在的" autocomplete="off" />
+          </label>
+          <label class="form-label">音标（选填）
+            <input type="text" id="cwPhonetic" placeholder="如 /juːˈbɪkwɪtəs/" autocomplete="off" />
+          </label>
+          <label class="form-label">英英释义（选填，点自动补全可填）
+            <input type="text" id="cwEnDef" placeholder="present, appearing, or found everywhere" autocomplete="off" />
+          </label>
+          <label class="form-label">英文例句（选填，可贴剑雅真题原句）
+            <input type="text" id="cwExEn" placeholder="Smartphones have become ubiquitous in daily life." autocomplete="off" />
+          </label>
+          <label class="form-label">例句中文翻译（选填）
+            <input type="text" id="cwExZh" placeholder="智能手机在日常生活中已无处不在。" autocomplete="off" />
+          </label>
+          <label class="form-label">联想笔记（选填）
+            <input type="text" id="cwNote" placeholder="自己的记忆小窍门..." autocomplete="off" />
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="cwAddToReview" checked />
+            <span>立即加入「今日复习」艾宾浩斯队列</span>
+          </label>
+          <button type="button" class="primary-cta" id="cwSaveBtn">保存生词</button>
+        </div>
+
+        <div id="batchAddForm" class="form-grid hidden">
+          <label class="form-label">每行一个词（支持用 -、,、，或制表符分隔）
+            <textarea id="cwBatchText" rows="7" placeholder="ubiquitous - adj. 无处不在的&#10;alleviate, v. 缓解，减轻&#10;mitigate - v. 减轻，缓和"></textarea>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="cwBatchAddToReview" checked />
+            <span>全部加入「今日复习」艾宾浩斯队列</span>
+          </label>
+          <button type="button" class="primary-cta" id="cwBatchSaveBtn">一键批量入库</button>
+        </div>
       </div>
     </div>
 

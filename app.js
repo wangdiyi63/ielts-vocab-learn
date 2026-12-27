@@ -3,18 +3,23 @@ const STORAGE_KEY_NOTES = 'ielts_vocab_notes_v1';
 const STORAGE_KEY_PREFS = 'ielts_vocab_prefs_v1';
 const STORAGE_KEY_CHECKIN = 'ielts_vocab_checkin_v1';
 const STORAGE_KEY_THEME = 'ielts_vocab_theme_v1';
+const STORAGE_KEY_CUSTOM = 'ielts_vocab_custom_v1';
+const CUSTOM_CHAPTER_TITLE = '★ 我的自录生词';
 
 const EBBINGHAUS_INTERVALS = [1, 2, 4, 7, 15, 30];
 const SPRINT_SIZE = 10;
 
 const state = {
+  baseWords: [],
+  customWords: [],
   words: [],
   wordMap: new Map(),
   examples: {},
   statuses: {},
   notes: {},
-  checkins: {}, // { 'YYYY-MM-DD': count }
+  checkins: {},
   totalWords: 0,
+  editingWord: null,
 
   scope: 'daily',
   dailySize: 40,
@@ -40,7 +45,27 @@ const el = {
   themeColorMeta: document.getElementById('themeColorMeta'),
   streakPill: document.getElementById('streakPill'),
   streakDays: document.getElementById('streakDays'),
+  openAddWordBtn: document.getElementById('openAddWordBtn'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
+  addWordOverlay: document.getElementById('addWordOverlay'),
+  addModalTitle: document.getElementById('addModalTitle'),
+  closeAddWordBtn: document.getElementById('closeAddWordBtn'),
+  addTabSwitch: document.getElementById('addTabSwitch'),
+  singleAddForm: document.getElementById('singleAddForm'),
+  batchAddForm: document.getElementById('batchAddForm'),
+  cwWord: document.getElementById('cwWord'),
+  cwLookupBtn: document.getElementById('cwLookupBtn'),
+  cwMeaning: document.getElementById('cwMeaning'),
+  cwPhonetic: document.getElementById('cwPhonetic'),
+  cwEnDef: document.getElementById('cwEnDef'),
+  cwExEn: document.getElementById('cwExEn'),
+  cwExZh: document.getElementById('cwExZh'),
+  cwNote: document.getElementById('cwNote'),
+  cwAddToReview: document.getElementById('cwAddToReview'),
+  cwSaveBtn: document.getElementById('cwSaveBtn'),
+  cwBatchText: document.getElementById('cwBatchText'),
+  cwBatchAddToReview: document.getElementById('cwBatchAddToReview'),
+  cwBatchSaveBtn: document.getElementById('cwBatchSaveBtn'),
   drawerToggleBtn: document.getElementById('drawerToggleBtn'),
   filterDrawer: document.getElementById('filterDrawer'),
   todayStudiedCount: document.getElementById('todayStudiedCount'),
@@ -489,6 +514,9 @@ function renderListView(items) {
       const st = getWordStatus(item.word);
       const note = state.notes[item.word] || '';
       const maskedCls = state.hideMeaning ? 'masked' : '';
+      const customOps = item.isCustom
+        ? '<span class="custom-word-ops"><button type="button" class="tiny-op-btn" data-edit-word="' + escapeHtml(item.word) + '">编辑</button><button type="button" class="tiny-op-btn danger" data-del-word="' + escapeHtml(item.word) + '">删</button></span>'
+        : '';
       return (
         '<article class="word-card ' + (st !== 'none' ? 'status-' + st : '') + '" data-word="' + escapeHtml(item.word) + '">' +
         '<div class="card-head">' +
@@ -499,7 +527,10 @@ function renderListView(items) {
         '</div>' +
         renderMemoryMetaHtml(item.word) +
         '</div>' +
+        '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">' +
         '<span class="chapter-tag">' + escapeHtml(item.title) + '</span>' +
+        customOps +
+        '</div>' +
         '</div>' +
         '<div class="meaning-box ' + maskedCls + '" data-role="meaning">' +
         '<div class="meaning-zh">' + escapeHtml(item.meaning) + '</div>' +
@@ -585,6 +616,141 @@ function render() {
 function persistStatuses() { localStorage.setItem(STORAGE_KEY_STATUS, JSON.stringify(state.statuses)); }
 function persistNotes() { localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(state.notes)); }
 function persistCheckins() { localStorage.setItem(STORAGE_KEY_CHECKIN, JSON.stringify(state.checkins)); }
+function persistCustomWords() { localStorage.setItem(STORAGE_KEY_CUSTOM, JSON.stringify(state.customWords)); }
+
+function mergeAllWords() {
+  state.wordMap = new Map();
+  const merged = [];
+  for (const cw of state.customWords) {
+    const obj = {
+      word: cw.word,
+      meaning: cw.meaning || '',
+      title: CUSTOM_CHAPTER_TITLE,
+      phonetic: cw.phonetic || '',
+      enDef: cw.enDef || '',
+      isCustom: true
+    };
+    if (Array.isArray(cw.examples) && cw.examples.length > 0) {
+      state.examples[cw.word] = cw.examples;
+    }
+    state.wordMap.set(obj.word, obj);
+    merged.push(obj);
+  }
+  for (const bw of state.baseWords) {
+    if (!state.wordMap.has(bw.word)) {
+      state.wordMap.set(bw.word, bw);
+      merged.push(bw);
+    }
+  }
+  state.words = merged;
+  state.totalWords = merged.length;
+  populateDaySelect();
+  populateChapterSelect();
+  if (el.chapterSelect.querySelector('option[value="' + CSS.escape(state.chapter) + '"]')) {
+    el.chapterSelect.value = state.chapter;
+  } else {
+    state.chapter = 'ALL';
+    el.chapterSelect.value = 'ALL';
+  }
+}
+
+function openAddWordModal(editWordStr = null) {
+  state.editingWord = editWordStr;
+  el.addModalTitle.textContent = editWordStr ? '编辑自录生词' : '录入自己的生词';
+  el.addTabSwitch.classList.toggle('hidden', !!editWordStr);
+  el.singleAddForm.classList.remove('hidden');
+  el.batchAddForm.classList.add('hidden');
+  el.addTabSwitch.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.addtab === 'single'));
+
+  if (editWordStr) {
+    const cw = state.customWords.find((c) => c.word === editWordStr);
+    el.cwWord.value = cw?.word || editWordStr;
+    el.cwMeaning.value = cw?.meaning || '';
+    el.cwPhonetic.value = cw?.phonetic || '';
+    el.cwEnDef.value = cw?.enDef || '';
+    el.cwExEn.value = cw?.examples?.[0]?.en || '';
+    el.cwExZh.value = cw?.examples?.[0]?.zh || '';
+    el.cwNote.value = state.notes[editWordStr] || '';
+    el.cwAddToReview.checked = false;
+  } else {
+    el.cwWord.value = '';
+    el.cwMeaning.value = '';
+    el.cwPhonetic.value = '';
+    el.cwEnDef.value = '';
+    el.cwExEn.value = '';
+    el.cwExZh.value = '';
+    el.cwNote.value = '';
+    el.cwAddToReview.checked = true;
+    el.cwBatchText.value = '';
+  }
+  el.addWordOverlay.classList.remove('hidden');
+}
+
+function closeAddWordModal() {
+  el.addWordOverlay.classList.add('hidden');
+  state.editingWord = null;
+}
+
+async function autoLookupWord() {
+  const w = el.cwWord.value.trim();
+  if (!w) { showToast('请先输入英文单词'); return; }
+  el.cwLookupBtn.disabled = true;
+  el.cwLookupBtn.textContent = '查询中...';
+  try {
+    const res = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
+    if (!res.ok) throw new Error('not found');
+    const data = await res.json();
+    const entry = Array.isArray(data) ? data[0] : null;
+    if (!entry) throw new Error('empty');
+    const phonetic = entry.phonetic || (entry.phonetics || []).find((p) => p.text)?.text || '';
+    const defs = [];
+    let example = '';
+    for (const m of entry.meanings || []) {
+      const pos = m.partOfSpeech ? m.partOfSpeech.slice(0, 3) + '.' : '';
+      for (const d of m.definitions || []) {
+        if (d.definition && defs.length < 2) defs.push(pos ? pos + ' ' + d.definition : d.definition);
+        if (d.example && !example) example = d.example;
+      }
+    }
+    if (phonetic && !el.cwPhonetic.value) el.cwPhonetic.value = phonetic;
+    if (defs.length > 0 && !el.cwEnDef.value) el.cwEnDef.value = defs.join(' ; ');
+    if (example && !el.cwExEn.value) el.cwExEn.value = example;
+    showToast('已自动补全音标、英英释义与例句');
+  } catch (_) {
+    showToast('未查到该词或当前离线，可直接手动填写');
+  } finally {
+    el.cwLookupBtn.disabled = false;
+    el.cwLookupBtn.textContent = '自动补全';
+  }
+}
+
+function upsertCustomWord(item, addToReview) {
+  const idx = state.customWords.findIndex((c) => c.word.toLowerCase() === item.word.toLowerCase());
+  if (idx !== -1) state.customWords[idx] = item;
+  else state.customWords.unshift(item);
+
+  if (addToReview) {
+    const today = todayStr();
+    state.statuses[item.word] = {
+      status: 'unknown',
+      stage: 0,
+      nextReview: today,
+      lapses: 0,
+      updatedAt: new Date().toISOString()
+    };
+    persistStatuses();
+  }
+}
+
+function deleteCustomWord(wordStr) {
+  if (!confirm('确定删除自录生词「' + wordStr + '」吗？')) return;
+  state.customWords = state.customWords.filter((c) => c.word !== wordStr);
+  persistCustomWords();
+  mergeAllWords();
+  rebuildReviewQueue();
+  render();
+  showToast('已删除自录生词');
+}
 function persistPrefs() {
   localStorage.setItem(
     STORAGE_KEY_PREFS,
@@ -614,6 +780,10 @@ function loadLocalData() {
   } catch (_) {}
   try { state.notes = JSON.parse(localStorage.getItem(STORAGE_KEY_NOTES) || '{}'); } catch (_) {}
   try { state.checkins = JSON.parse(localStorage.getItem(STORAGE_KEY_CHECKIN) || '{}'); } catch (_) {}
+  try {
+    const cws = JSON.parse(localStorage.getItem(STORAGE_KEY_CUSTOM) || '[]');
+    if (Array.isArray(cws)) state.customWords = cws;
+  } catch (_) {}
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}');
     if (['review', 'daily', 'chapter'].includes(saved.scope)) state.scope = saved.scope;
@@ -820,6 +990,80 @@ function bindSwipeGestures() {
 }
 
 function bindEvents() {
+  el.openAddWordBtn.addEventListener('click', () => openAddWordModal(null));
+  el.closeAddWordBtn.addEventListener('click', closeAddWordModal);
+  el.addWordOverlay.addEventListener('click', (e) => {
+    if (e.target === el.addWordOverlay) closeAddWordModal();
+  });
+
+  el.addTabSwitch.addEventListener('click', (e) => {
+    const btn = e.target.closest('.seg-btn');
+    if (!btn) return;
+    const isSingle = btn.dataset.addtab === 'single';
+    el.addTabSwitch.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
+    el.singleAddForm.classList.toggle('hidden', !isSingle);
+    el.batchAddForm.classList.toggle('hidden', isSingle);
+  });
+
+  el.cwLookupBtn.addEventListener('click', autoLookupWord);
+
+  el.cwSaveBtn.addEventListener('click', () => {
+    const word = el.cwWord.value.trim();
+    const meaning = el.cwMeaning.value.trim();
+    if (!word || !meaning) {
+      showToast('请至少填写英文单词和中文释义');
+      return;
+    }
+    const exEn = el.cwExEn.value.trim();
+    const exZh = el.cwExZh.value.trim();
+    const newItem = {
+      word,
+      meaning,
+      phonetic: el.cwPhonetic.value.trim(),
+      enDef: el.cwEnDef.value.trim(),
+      examples: exEn ? [{ en: exEn, zh: exZh }] : []
+    };
+    if (state.editingWord && state.editingWord !== word) {
+      state.customWords = state.customWords.filter((c) => c.word !== state.editingWord);
+    }
+    upsertCustomWord(newItem, el.cwAddToReview.checked);
+    const note = el.cwNote.value.trim();
+    if (note) {
+      state.notes[word] = note;
+      persistNotes();
+    }
+    persistCustomWords();
+    mergeAllWords();
+    rebuildReviewQueue();
+    closeAddWordModal();
+    render();
+    showToast('已保存生词「' + word + '」');
+  });
+
+  el.cwBatchSaveBtn.addEventListener('click', () => {
+    const lines = el.cwBatchText.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (lines.length === 0) {
+      showToast('请先粘贴要录入的生词');
+      return;
+    }
+    let added = 0;
+    const addToReview = el.cwBatchAddToReview.checked;
+    for (const line of lines) {
+      const m = line.match(/^([a-zA-Z][a-zA-Z0-9\s'\-]*?)(?:\s*[-—–,，:\t]+\s*|\s{2,})(.+)$/);
+      const word = m ? m[1].trim() : line.split(/\s+/)[0].trim();
+      const meaning = m ? m[2].trim() : line.slice(word.length).trim() || '待补充释义';
+      if (!word) continue;
+      upsertCustomWord({ word, meaning, phonetic: '', enDef: '', examples: [] }, addToReview);
+      added++;
+    }
+    persistCustomWords();
+    mergeAllWords();
+    rebuildReviewQueue();
+    closeAddWordModal();
+    render();
+    showToast('已批量录入 ' + added + ' 个生词');
+  });
+
   el.themeToggleBtn.addEventListener('click', () => {
     applyTheme(state.theme === 'dark' ? 'light' : 'dark');
   });
@@ -950,7 +1194,8 @@ function bindEvents() {
       exportedAt: new Date().toISOString(),
       statuses: state.statuses,
       notes: state.notes,
-      checkins: state.checkins
+      checkins: state.checkins,
+      customWords: state.customWords
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -983,6 +1228,13 @@ function bindEvents() {
         state.checkins = { ...state.checkins, ...parsed.checkins };
         persistCheckins();
       }
+      if (Array.isArray(parsed.customWords)) {
+        for (const cw of parsed.customWords) {
+          if (cw && cw.word) upsertCustomWord(cw, false);
+        }
+        persistCustomWords();
+        mergeAllWords();
+      }
       rebuildReviewQueue();
       render();
       showToast('备份导入成功！');
@@ -994,6 +1246,16 @@ function bindEvents() {
   });
 
   el.listView.addEventListener('click', (e) => {
+    const editBtn = e.target.closest('[data-edit-word]');
+    if (editBtn) {
+      openAddWordModal(editBtn.dataset.editWord);
+      return;
+    }
+    const delBtn = e.target.closest('[data-del-word]');
+    if (delBtn) {
+      deleteCustomWord(delBtn.dataset.delWord);
+      return;
+    }
     const markBtn = e.target.closest('.mark-btn');
     if (markBtn) {
       applyEbbinghausMark(markBtn.dataset.word, markBtn.dataset.mark, false);
@@ -1102,28 +1364,24 @@ async function init() {
   const data = await res.json();
   const chapters = data.chapters || [];
 
-  state.words = (data.words || []).map((row, idx) => {
+  state.baseWords = (data.words || []).map((row, idx) => {
     const word = row[0];
     const exList = (row[4] || []).map((p) => ({ en: p[0], zh: p[1] || '' }));
     if (exList.length > 0) state.examples[word] = exList;
-    const obj = {
+    return {
       id: idx + 1,
       word,
       meaning: row[1] || '',
       title: chapters[row[2]] || '未分类',
       phonetic: row[3] || '',
-      enDef: row[5] || ''
+      enDef: row[5] || '',
+      isCustom: false
     };
-    state.wordMap.set(word, obj);
-    return obj;
   });
-  state.totalWords = state.words.length;
 
   el.dailySizeSelect.value = String(state.dailySize);
   el.reviewLimitSelect.value = String(state.reviewLimit);
-  populateDaySelect();
-  populateChapterSelect();
-  el.chapterSelect.value = state.chapter;
+  mergeAllWords();
 
   rebuildReviewQueue();
   applyScopeUI();
