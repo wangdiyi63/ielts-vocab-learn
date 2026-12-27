@@ -753,7 +753,32 @@ async function autoLookupWord() {
     if (phonetic && !el.cwPhonetic.value) el.cwPhonetic.value = phonetic;
     const top = candidates[0];
     el.cwEnDef.value = top.enDef;
-    if (top.example) el.cwExEn.value = top.example;
+
+    // 1. Try local cached bilingual example, then top sense example, then any sense example, then Tatoeba API
+    const localEx = state.examples[w] || state.examples[w.toLowerCase()];
+    const dictEx = top.example || (candidates.find((c) => c.example)?.example || '');
+    if (dictEx) {
+      el.cwExEn.value = dictEx;
+      if (localEx?.[0]?.zh && !el.cwExZh.value) el.cwExZh.value = localEx[0].zh;
+    } else if (localEx?.[0]?.en) {
+      el.cwExEn.value = localEx[0].en;
+      if (localEx[0].zh) el.cwExZh.value = localEx[0].zh;
+    } else {
+      try {
+        const tRes = await fetch(
+          'https://api.tatoeba.org/unstable/sentences?lang=eng&q=' + encodeURIComponent(w) + '&sort=relevance&limit=3'
+        );
+        if (tRes.ok) {
+          const tData = await tRes.json();
+          const sent = (tData?.data || []).find((s) => s && s.text);
+          if (sent) {
+            el.cwExEn.value = sent.text;
+            const zh = (sent.translations || []).flat().find((t) => t && t.lang === 'cmn')?.text || '';
+            if (zh) el.cwExZh.value = zh;
+          }
+        }
+      } catch (_) {}
+    }
 
     // Show interactive sense picker if multiple meanings exist so user never gets mismatched
     if (candidates.length > 1) {
@@ -1070,7 +1095,7 @@ function bindEvents() {
     const chosen = el.cwSensePicker._candidates[idx];
     if (!chosen) return;
     el.cwEnDef.value = chosen.enDef;
-    el.cwExEn.value = chosen.example || '';
+    if (chosen.example) el.cwExEn.value = chosen.example;
     el.cwSensePicker.querySelectorAll('.sense-option').forEach((b) => b.classList.toggle('selected', b === opt));
     showToast('已切换为选中义项');
   });
