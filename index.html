@@ -209,9 +209,10 @@
               <button type="button" class="lookup-btn" id="cwLookupBtn">自动补全</button>
             </div>
           </label>
-          <label class="form-label">中文释义 *
-            <input type="text" id="cwMeaning" placeholder="如 adj. 无处不在的" autocomplete="off" />
+          <label class="form-label">中文释义 *（建议带词性如 n. / v.，自动补全更准）
+            <input type="text" id="cwMeaning" placeholder="如 n. 果核 或 v. 缓解" autocomplete="off" />
           </label>
+          <div id="cwSensePicker" class="sense-picker hidden"></div>
           <label class="form-label">音标（选填）
             <input type="text" id="cwPhonetic" placeholder="如 /juːˈbɪkwɪtəs/" autocomplete="off" />
           </label>

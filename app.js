@@ -56,6 +56,7 @@ const el = {
   cwWord: document.getElementById('cwWord'),
   cwLookupBtn: document.getElementById('cwLookupBtn'),
   cwMeaning: document.getElementById('cwMeaning'),
+  cwSensePicker: document.getElementById('cwSensePicker'),
   cwPhonetic: document.getElementById('cwPhonetic'),
   cwEnDef: document.getElementById('cwEnDef'),
   cwExEn: document.getElementById('cwExEn'),
@@ -683,12 +684,25 @@ function openAddWordModal(editWordStr = null) {
     el.cwAddToReview.checked = true;
     el.cwBatchText.value = '';
   }
+  el.cwSensePicker.classList.add('hidden');
+  el.cwSensePicker.innerHTML = '';
   el.addWordOverlay.classList.remove('hidden');
 }
 
 function closeAddWordModal() {
   el.addWordOverlay.classList.add('hidden');
+  el.cwSensePicker.classList.add('hidden');
   state.editingWord = null;
+}
+
+function detectWantedPos(meaningStr) {
+  const m = String(meaningStr || '');
+  const set = new Set();
+  if (/\bn\./i.test(m)) set.add('noun');
+  if (/\bv\.|\bvt\.|\bvi\./i.test(m)) set.add('verb');
+  if (/\badj\./i.test(m)) set.add('adjective');
+  if (/\badv\./i.test(m)) set.add('adverb');
+  return set;
 }
 
 async function autoLookupWord() {
@@ -696,26 +710,68 @@ async function autoLookupWord() {
   if (!w) { showToast('请先输入英文单词'); return; }
   el.cwLookupBtn.disabled = true;
   el.cwLookupBtn.textContent = '查询中...';
+  el.cwSensePicker.classList.add('hidden');
+  el.cwSensePicker.innerHTML = '';
   try {
     const res = await fetch('https://api.dictionaryapi.dev/api/v2/entries/en/' + encodeURIComponent(w));
     if (!res.ok) throw new Error('not found');
     const data = await res.json();
-    const entry = Array.isArray(data) ? data[0] : null;
-    if (!entry) throw new Error('empty');
-    const phonetic = entry.phonetic || (entry.phonetics || []).find((p) => p.text)?.text || '';
-    const defs = [];
-    let example = '';
-    for (const m of entry.meanings || []) {
-      const pos = m.partOfSpeech ? m.partOfSpeech.slice(0, 3) + '.' : '';
-      for (const d of m.definitions || []) {
-        if (d.definition && defs.length < 2) defs.push(pos ? pos + ' ' + d.definition : d.definition);
-        if (d.example && !example) example = d.example;
+    if (!Array.isArray(data) || data.length === 0) throw new Error('empty');
+
+    let phonetic = '';
+    const candidates = [];
+    for (const entry of data) {
+      if (!phonetic) {
+        phonetic = entry.phonetic || (entry.phonetics || []).find((p) => p.text)?.text || '';
+      }
+      for (const m of entry.meanings || []) {
+        const posFull = (m.partOfSpeech || '').toLowerCase();
+        const posShort = posFull === 'noun' ? 'n.' : posFull === 'verb' ? 'v.' : posFull === 'adjective' ? 'adj.' : posFull === 'adverb' ? 'adv.' : posFull ? posFull + '.' : '';
+        for (const d of m.definitions || []) {
+          if (!d.definition) continue;
+          candidates.push({
+            posFull,
+            posShort,
+            enDef: posShort ? posShort + ' ' + d.definition : d.definition,
+            example: d.example || ''
+          });
+        }
       }
     }
+    if (candidates.length === 0) throw new Error('no defs');
+
+    // Sort candidates: match user's Chinese POS hint first, then ones with examples
+    const wantedPos = detectWantedPos(el.cwMeaning.value);
+    candidates.sort((a, b) => {
+      const aPos = wantedPos.has(a.posFull) ? 2 : 0;
+      const bPos = wantedPos.has(b.posFull) ? 2 : 0;
+      const aEx = a.example ? 1 : 0;
+      const bEx = b.example ? 1 : 0;
+      return (bPos + bEx) - (aPos + aEx);
+    });
+
     if (phonetic && !el.cwPhonetic.value) el.cwPhonetic.value = phonetic;
-    if (defs.length > 0 && !el.cwEnDef.value) el.cwEnDef.value = defs.join(' ; ');
-    if (example && !el.cwExEn.value) el.cwExEn.value = example;
-    showToast('已自动补全音标、英英释义与例句');
+    const top = candidates[0];
+    el.cwEnDef.value = top.enDef;
+    if (top.example) el.cwExEn.value = top.example;
+
+    // Show interactive sense picker if multiple meanings exist so user never gets mismatched
+    if (candidates.length > 1) {
+      const shown = candidates.slice(0, 8);
+      el.cwSensePicker.innerHTML =
+        '<div class="sense-picker-title">该词有多个义项，点选与你中文意思匹配的一条（共 ' + shown.length + ' 条）：</div>' +
+        shown.map((c, i) =>
+          '<button type="button" class="sense-option ' + (i === 0 ? 'selected' : '') + '" data-sense-idx="' + i + '">' +
+          escapeHtml(c.enDef) +
+          (c.example ? '<span class="sense-option-ex">例: ' + escapeHtml(c.example) + '</span>' : '') +
+          '</button>'
+        ).join('');
+      el.cwSensePicker._candidates = shown;
+      el.cwSensePicker.classList.remove('hidden');
+      showToast('查到多个义项，可点选最匹配的一条');
+    } else {
+      showToast('已自动补全音标、英英释义与例句');
+    }
   } catch (_) {
     showToast('未查到该词或当前离线，可直接手动填写');
   } finally {
@@ -1006,6 +1062,18 @@ function bindEvents() {
   });
 
   el.cwLookupBtn.addEventListener('click', autoLookupWord);
+
+  el.cwSensePicker.addEventListener('click', (e) => {
+    const opt = e.target.closest('.sense-option');
+    if (!opt || !el.cwSensePicker._candidates) return;
+    const idx = Number(opt.dataset.senseIdx);
+    const chosen = el.cwSensePicker._candidates[idx];
+    if (!chosen) return;
+    el.cwEnDef.value = chosen.enDef;
+    el.cwExEn.value = chosen.example || '';
+    el.cwSensePicker.querySelectorAll('.sense-option').forEach((b) => b.classList.toggle('selected', b === opt));
+    showToast('已切换为选中义项');
+  });
 
   el.cwSaveBtn.addEventListener('click', () => {
     const word = el.cwWord.value.trim();
