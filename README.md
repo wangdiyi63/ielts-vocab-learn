@@ -4,7 +4,9 @@
 
 - **在线背词本**：[https://wangdiyi63.github.io/ielts-vocab-learn/](https://wangdiyi63.github.io/ielts-vocab-learn/)
 - **538 同义替换刷题场**：[https://wangdiyi63.github.io/ielts-vocab-learn/538.html](https://wangdiyi63.github.io/ielts-vocab-learn/538.html)
-- **Fork 来源（词库原仓库）**：Fork 自 [https://github.com/LynnShaw/vocabulary_for_ielts](https://github.com/LynnShaw/vocabulary_for_ielts)（雅思词汇真经）
+- **Fork / 资料来源**：
+  - 词库 Fork 自 [https://github.com/LynnShaw/vocabulary_for_ielts](https://github.com/LynnShaw/vocabulary_for_ielts)（雅思词汇真经）
+  - 538 考点词同义替换 Fork 自 [https://github.com/hefengxian/my-ielts](https://github.com/hefengxian/my-ielts)
 
 ## 主要功能
 
