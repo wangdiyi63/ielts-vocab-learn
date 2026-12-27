@@ -3,8 +3,14 @@ const STORAGE_KEY_NOTES = 'ielts_vocab_notes_v1';
 const STORAGE_KEY_PREFS = 'ielts_vocab_prefs_v1';
 const STORAGE_KEY_CHECKIN = 'ielts_vocab_checkin_v1';
 const STORAGE_KEY_THEME = 'ielts_vocab_theme_v1';
+const STORAGE_KEY_SKIN = 'ielts_vocab_skin_v1';
 const STORAGE_KEY_CUSTOM = 'ielts_vocab_custom_v1';
 const CUSTOM_CHAPTER_TITLE = '★ 我的自录生词';
+const SKINS = [
+  { id: 'paper', name: '书院纸感' },
+  { id: 'glass', name: 'iOS毛玻璃' },
+  { id: 'duo', name: '立体多巴胺' }
+];
 
 const EBBINGHAUS_INTERVALS = [1, 2, 4, 7, 15, 30];
 const SPRINT_SIZE = 10;
@@ -33,6 +39,7 @@ const state = {
   clozeMode: false,
   drawerOpen: false,
   theme: 'light',
+  skin: 'paper',
 
   reviewQueue: [],
   fcIndex: 0,
@@ -46,6 +53,7 @@ const el = {
   streakPill: document.getElementById('streakPill'),
   streakDays: document.getElementById('streakDays'),
   openAddWordBtn: document.getElementById('openAddWordBtn'),
+  skinToggleBtn: document.getElementById('skinToggleBtn'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
   addWordOverlay: document.getElementById('addWordOverlay'),
   addModalTitle: document.getElementById('addModalTitle'),
@@ -199,12 +207,30 @@ function launchConfetti() {
   }
 }
 
+function syncThemeColorMeta() {
+  const map = {
+    paper: { light: '#f8f5ee', dark: '#0f1114' },
+    glass: { light: '#edf2fa', dark: '#080d18' },
+    duo: { light: '#f5f7fb', dark: '#131f24' }
+  };
+  const c = (map[state.skin] || map.paper)[state.theme];
+  el.themeColorMeta.setAttribute('content', c);
+}
+
+function applySkin(skin) {
+  const found = SKINS.find((s) => s.id === skin) || SKINS[0];
+  state.skin = found.id;
+  document.documentElement.setAttribute('data-skin', found.id);
+  localStorage.setItem(STORAGE_KEY_SKIN, found.id);
+  syncThemeColorMeta();
+}
+
 function applyTheme(theme) {
   state.theme = theme === 'dark' ? 'dark' : 'light';
   document.documentElement.setAttribute('data-theme', state.theme);
   el.themeToggleBtn.textContent = state.theme === 'dark' ? '☀️' : '🌙';
-  el.themeColorMeta.setAttribute('content', state.theme === 'dark' ? '#111317' : '#f6f5f1');
   localStorage.setItem(STORAGE_KEY_THEME, state.theme);
+  syncThemeColorMeta();
 }
 
 function escapeHtml(str) {
@@ -848,6 +874,8 @@ function persistPrefs() {
 }
 
 function loadLocalData() {
+  const savedSkin = localStorage.getItem(STORAGE_KEY_SKIN);
+  applySkin(savedSkin || 'paper');
   const savedTheme = localStorage.getItem(STORAGE_KEY_THEME);
   applyTheme(savedTheme || 'light');
 
@@ -1167,6 +1195,13 @@ function bindEvents() {
     closeAddWordModal();
     render();
     showToast('已批量录入 ' + added + ' 个生词');
+  });
+
+  el.skinToggleBtn.addEventListener('click', () => {
+    const idx = SKINS.findIndex((s) => s.id === state.skin);
+    const next = SKINS[(idx + 1) % SKINS.length];
+    applySkin(next.id);
+    showToast('已切换皮肤：' + next.name);
   });
 
   el.themeToggleBtn.addEventListener('click', () => {

@@ -1180,6 +1180,195 @@ input[type="text"]:focus {
   color: var(--unknown);
 }
 
+/* Smooth reveal micro-animation */
+@keyframes revealSlide {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.fc-back:not(.hidden) {
+  animation: revealSlide 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* ===== SKIN A: 书院纸感 (paper) ===== */
+[data-skin="paper"] {
+  --bg: #f8f5ee;
+  --surface: #fffdf9;
+  --surface-soft: #f5f1e8;
+  --surface-quote: #f7f3ea;
+  --border: #e6dfd1;
+  --border-strong: #d4cab7;
+  --text: #1f1d1a;
+  --text-muted: #6b655c;
+  --accent: #2c5282;
+  --accent-soft: #ebf3fa;
+  --accent-border: #bfd6ec;
+  --accent-ink: #1e3a5f;
+}
+
+[data-skin="paper"][data-theme="dark"] {
+  --bg: #0f1114;
+  --surface: #181b20;
+  --surface-soft: #20242b;
+  --surface-quote: #1d2128;
+  --border: #2c313a;
+  --border-strong: #3d4452;
+  --text: #e8e3d9;
+  --text-muted: #9a9488;
+  --accent: #d99b52;
+  --accent-soft: #282118;
+  --accent-border: #4a3a24;
+  --accent-ink: #f3c88b;
+  --highlight-bg: #463514;
+  --highlight-text: #fbd38d;
+}
+
+[data-skin="paper"] .word-text,
+[data-skin="paper"] .fc-word {
+  font-family: Georgia, "New York", "Times New Roman", serif;
+  letter-spacing: -0.01em;
+}
+
+/* ===== SKIN B: iOS 毛玻璃流光 (glass) ===== */
+[data-skin="glass"] {
+  --bg: #edf2fa;
+  --surface: rgba(255, 255, 255, 0.76);
+  --surface-soft: rgba(255, 255, 255, 0.56);
+  --surface-quote: rgba(241, 245, 252, 0.72);
+  --border: rgba(255, 255, 255, 0.85);
+  --border-strong: rgba(148, 163, 184, 0.35);
+  --text: #0f172a;
+  --text-muted: #526075;
+  --accent: #2563eb;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-border: rgba(37, 99, 235, 0.25);
+  --accent-ink: #1d4ed8;
+  --shadow: 0 8px 30px rgba(30, 58, 138, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+[data-skin="glass"] body {
+  background: radial-gradient(circle at 12% 8%, #dbeafe 0%, transparent 45%),
+              radial-gradient(circle at 88% 18%, #ede9fe 0%, transparent 42%),
+              radial-gradient(circle at 50% 90%, #e0f2fe 0%, transparent 50%),
+              #eef3fa;
+  background-attachment: fixed;
+}
+
+[data-skin="glass"][data-theme="dark"] {
+  --bg: #080d18;
+  --surface: rgba(20, 29, 46, 0.72);
+  --surface-soft: rgba(28, 40, 62, 0.58);
+  --surface-quote: rgba(15, 23, 38, 0.65);
+  --border: rgba(148, 163, 184, 0.18);
+  --border-strong: rgba(148, 163, 184, 0.28);
+  --text: #f1f5f9;
+  --text-muted: #94a3b8;
+  --accent: #38bdf8;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --accent-border: rgba(56, 189, 248, 0.3);
+  --accent-ink: #bae6fd;
+  --known: #34d399;
+  --shadow: 0 12px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+[data-skin="glass"][data-theme="dark"] body {
+  background: radial-gradient(circle at 15% 10%, rgba(37, 99, 235, 0.22) 0%, transparent 45%),
+              radial-gradient(circle at 85% 20%, rgba(16, 185, 129, 0.15) 0%, transparent 42%),
+              radial-gradient(circle at 50% 95%, rgba(99, 102, 241, 0.16) 0%, transparent 50%),
+              #080d18;
+  background-attachment: fixed;
+}
+
+[data-skin="glass"] .toolbar,
+[data-skin="glass"] .word-card,
+[data-skin="glass"] .flashcard,
+[data-skin="glass"] .modal-card,
+[data-skin="glass"] .sprint-modal {
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+[data-skin="glass"] .flashcard {
+  border-radius: 24px;
+}
+
+/* ===== SKIN C: 立体多巴胺闯关 (duo) ===== */
+[data-skin="duo"] {
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --surface-soft: #f8fafc;
+  --surface-quote: #f1f5f9;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --text: #1e293b;
+  --text-muted: #64748b;
+  --accent: #1cb0f6;
+  --accent-soft: #e6f7ff;
+  --accent-border: #7dd3fc;
+  --accent-ink: #0369a1;
+  --known: #58cc02;
+  --known-bg: #eefce3;
+  --fuzzy: #ff9600;
+  --fuzzy-bg: #fff5e5;
+  --unknown: #ff4b4b;
+  --unknown-bg: #ffebeb;
+  --shadow: 0 4px 0 #e2e8f0;
+}
+
+[data-skin="duo"][data-theme="dark"] {
+  --bg: #131f24;
+  --surface: #1b2b33;
+  --surface-soft: #22353f;
+  --surface-quote: #17252c;
+  --border: #2c414d;
+  --border-strong: #3a5463;
+  --text: #f1f7fa;
+  --text-muted: #93acb8;
+  --accent: #1cb0f6;
+  --accent-soft: rgba(28, 176, 246, 0.16);
+  --accent-border: rgba(28, 176, 246, 0.35);
+  --accent-ink: #7dd3fc;
+  --known: #58cc02;
+  --known-bg: rgba(88, 204, 2, 0.16);
+  --fuzzy: #ffb020;
+  --fuzzy-bg: rgba(255, 176, 32, 0.16);
+  --unknown: #ff4b4b;
+  --unknown-bg: rgba(255, 75, 75, 0.18);
+  --shadow: 0 4px 0 #0c1418;
+}
+
+[data-skin="duo"] .toolbar,
+[data-skin="duo"] .word-card,
+[data-skin="duo"] .flashcard {
+  border-width: 2px;
+}
+
+[data-skin="duo"] .mark-btn,
+[data-skin="duo"] .reveal-btn,
+[data-skin="duo"] .primary-cta,
+[data-skin="duo"] .nav-btn {
+  border-width: 2px;
+  border-bottom-width: 4px;
+  transition: transform 0.08s ease, border-bottom-width 0.08s ease;
+}
+
+[data-skin="duo"] .mark-btn:active,
+[data-skin="duo"] .reveal-btn:active,
+[data-skin="duo"] .primary-cta:active,
+[data-skin="duo"] .nav-btn:active {
+  transform: translateY(3px);
+  border-bottom-width: 1px;
+}
+
+[data-skin="duo"] .primary-cta {
+  border-color: #168bc4;
+  border-style: solid;
+}
+
+[data-skin="duo"] .progress-fill {
+  background: linear-gradient(90deg, #58cc02, #99e81b);
+}
+
 @media (max-width: 680px) {
   .app {
     padding: calc(22px + env(safe-area-inset-top)) 12px calc(48px + env(safe-area-inset-bottom));

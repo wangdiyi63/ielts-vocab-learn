@@ -1,5 +1,11 @@
 const STORAGE_WRONG = 'ielts_538_wrong_v1';
 const STORAGE_THEME = 'ielts_vocab_theme_v1';
+const STORAGE_SKIN = 'ielts_vocab_skin_v1';
+const SKINS = [
+  { id: 'paper', label: '🎨 纸感' },
+  { id: 'glass', label: '🎨 玻璃' },
+  { id: 'duo', label: '🎨 多巴胺' }
+];
 const ROUND_SIZE = 10;
 
 const state = {
@@ -24,6 +30,7 @@ const state = {
 const el = {
   themeColorMeta: document.getElementById('themeColorMeta'),
   themeToggleBtn: document.getElementById('themeToggleBtn'),
+  skinToggleBtn: document.getElementById('skinToggleBtn'),
   comboChip: document.getElementById('comboChip'),
   modeSwitch: document.getElementById('modeSwitch'),
   tierSelect: document.getElementById('tierSelect'),
@@ -75,6 +82,14 @@ function showToast(msg) {
   el.toast.classList.remove('hidden');
   clearTimeout(showToast._t);
   showToast._t = setTimeout(() => el.toast.classList.add('hidden'), 1800);
+}
+
+function applySkin(s) {
+  const found = SKINS.find((x) => x.id === s) || SKINS[0];
+  state.skin = found.id;
+  document.documentElement.setAttribute('data-skin', found.id);
+  el.skinToggleBtn.textContent = found.label;
+  localStorage.setItem(STORAGE_SKIN, found.id);
 }
 
 function applyTheme(t) {
@@ -262,6 +277,12 @@ function switchMode(mode) {
 
 function bindEvents() {
   el.themeToggleBtn.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
+  el.skinToggleBtn.addEventListener('click', () => {
+    const idx = SKINS.findIndex((x) => x.id === state.skin);
+    const next = SKINS[(idx + 1) % SKINS.length];
+    applySkin(next.id);
+    showToast('已切换皮肤：' + next.label);
+  });
 
   el.modeSwitch.addEventListener('click', (e) => {
     const btn = e.target.closest('.seg-btn');
@@ -321,6 +342,7 @@ function bindEvents() {
 }
 
 async function init() {
+  applySkin(localStorage.getItem(STORAGE_SKIN) || 'paper');
   applyTheme(localStorage.getItem(STORAGE_THEME) || 'light');
   try {
     const savedWrong = JSON.parse(localStorage.getItem(STORAGE_WRONG) || '[]');
