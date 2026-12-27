@@ -1,9 +1,11 @@
 const STORAGE_KEY_STATUS = 'ielts_vocab_statuses_v1';
 const STORAGE_KEY_NOTES = 'ielts_vocab_notes_v1';
 const STORAGE_KEY_PREFS = 'ielts_vocab_prefs_v1';
+const STORAGE_KEY_CHECKIN = 'ielts_vocab_checkin_v1';
+const STORAGE_KEY_THEME = 'ielts_vocab_theme_v1';
 
-// Ebbinghaus intervals in days for stages 1..6
 const EBBINGHAUS_INTERVALS = [1, 2, 4, 7, 15, 30];
+const SPRINT_SIZE = 10;
 
 const state = {
   words: [],
@@ -11,30 +13,40 @@ const state = {
   examples: {},
   statuses: {},
   notes: {},
+  checkins: {}, // { 'YYYY-MM-DD': count }
   totalWords: 0,
 
-  scope: 'daily', // 'review' | 'daily' | 'chapter'
+  scope: 'daily',
   dailySize: 40,
   dayIndex: 1,
   chapter: 'ALL',
   reviewLimit: 0,
   statusFilter: 'all',
   search: '',
-  viewMode: 'list',
+  viewMode: 'flashcard',
   hideMeaning: false,
   clozeMode: false,
+  drawerOpen: false,
+  theme: 'light',
 
-  // Session review queue (word strings) so 'unknown' can re-queue to end cleanly
   reviewQueue: [],
   fcIndex: 0,
-  fcRevealed: false
+  fcRevealed: false,
+  sprintDone: 0,
+  combo: 0
 };
 
 const el = {
+  themeColorMeta: document.getElementById('themeColorMeta'),
+  streakPill: document.getElementById('streakPill'),
+  streakDays: document.getElementById('streakDays'),
+  themeToggleBtn: document.getElementById('themeToggleBtn'),
+  drawerToggleBtn: document.getElementById('drawerToggleBtn'),
+  filterDrawer: document.getElementById('filterDrawer'),
+  todayStudiedCount: document.getElementById('todayStudiedCount'),
   statKnown: document.getElementById('statKnown'),
-  statFuzzy: document.getElementById('statFuzzy'),
-  statUnknown: document.getElementById('statUnknown'),
   statMastered: document.getElementById('statMastered'),
+  weekDots: document.getElementById('weekDots'),
   dueBadge: document.getElementById('dueBadge'),
 
   scopeMode: document.getElementById('scopeMode'),
@@ -73,9 +85,12 @@ const el = {
 
   listView: document.getElementById('listView'),
   flashcardView: document.getElementById('flashcardView'),
+  flashcardBox: document.getElementById('flashcardBox'),
+  fcSprintPill: document.getElementById('fcSprintPill'),
   fcChapter: document.getElementById('fcChapter'),
   fcCounter: document.getElementById('fcCounter'),
   fcMemoryMeta: document.getElementById('fcMemoryMeta'),
+  fcWordWrap: document.getElementById('fcWordWrap'),
   fcWord: document.getElementById('fcWord'),
   fcPhonetic: document.getElementById('fcPhonetic'),
   fcRevealArea: document.getElementById('fcRevealArea'),
@@ -89,10 +104,16 @@ const el = {
   hintKnown: document.getElementById('hintKnown'),
   fcPrevBtn: document.getElementById('fcPrevBtn'),
   fcNextBtn: document.getElementById('fcNextBtn'),
+
+  sprintOverlay: document.getElementById('sprintOverlay'),
+  sprintEmoji: document.getElementById('sprintEmoji'),
+  sprintTitle: document.getElementById('sprintTitle'),
+  sprintDesc: document.getElementById('sprintDesc'),
+  sprintContinueBtn: document.getElementById('sprintContinueBtn'),
+  comboBanner: document.getElementById('comboBanner'),
   toast: document.getElementById('toast')
 };
 
-// Local date helpers (YYYY-MM-DD in user's local timezone)
 function formatDateLocal(d) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -123,7 +144,41 @@ function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.remove('hidden');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.toast.classList.add('hidden'), 2200);
+  showToast._timer = setTimeout(() => el.toast.classList.add('hidden'), 1800);
+}
+
+function showCombo(n) {
+  el.comboBanner.textContent = '🔥 连对 ' + n + ' 词！状态拉满';
+  el.comboBanner.classList.remove('hidden');
+  clearTimeout(showCombo._timer);
+  showCombo._timer = setTimeout(() => el.comboBanner.classList.add('hidden'), 1700);
+}
+
+function launchConfetti() {
+  const colors = ['#2563eb', '#16a34a', '#f59e0b', '#ec4899', '#8b5cf6'];
+  const cx = window.innerWidth / 2;
+  const cy = window.innerHeight * 0.42;
+  for (let i = 0; i < 28; i++) {
+    const dot = document.createElement('div');
+    dot.className = 'confetti-piece';
+    dot.style.left = cx + 'px';
+    dot.style.top = cy + 'px';
+    dot.style.background = colors[i % colors.length];
+    const angle = (Math.PI * 2 * i) / 28 + (Math.random() - 0.5) * 0.3;
+    const dist = 70 + Math.random() * 140;
+    dot.style.setProperty('--tx', Math.round(Math.cos(angle) * dist) + 'px');
+    dot.style.setProperty('--ty', Math.round(Math.sin(angle) * dist + 40) + 'px');
+    document.body.appendChild(dot);
+    setTimeout(() => dot.remove(), 1150);
+  }
+}
+
+function applyTheme(theme) {
+  state.theme = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.setAttribute('data-theme', state.theme);
+  el.themeToggleBtn.textContent = state.theme === 'dark' ? '☀️' : '🌙';
+  el.themeColorMeta.setAttribute('content', state.theme === 'dark' ? '#111317' : '#f6f5f1');
+  localStorage.setItem(STORAGE_KEY_THEME, state.theme);
 }
 
 function escapeHtml(str) {
@@ -162,12 +217,9 @@ function formatSentence(sentence, word, isCloze) {
   }
 }
 
-// Migrate old records without Ebbinghaus fields
 function normalizeRecord(rec) {
   if (!rec || !rec.status) return null;
-  if (typeof rec.stage === 'number' && typeof rec.nextReview === 'string') {
-    return rec;
-  }
+  if (typeof rec.stage === 'number' && typeof rec.nextReview === 'string') return rec;
   const baseDate = rec.updatedAt ? rec.updatedAt.slice(0, 10) : todayStr();
   if (rec.status === 'known') {
     return { status: 'known', stage: 1, nextReview: addDays(baseDate, 1), lapses: 0, updatedAt: rec.updatedAt || new Date().toISOString() };
@@ -178,12 +230,33 @@ function normalizeRecord(rec) {
   return { status: 'unknown', stage: 0, nextReview: todayStr(), lapses: 1, updatedAt: rec.updatedAt || new Date().toISOString() };
 }
 
-function getRecord(word) {
-  return state.statuses[word] || null;
+function getRecord(word) { return state.statuses[word] || null; }
+function getWordStatus(word) { return state.statuses[word]?.status || 'none'; }
+
+function calculateStreak() {
+  const today = todayStr();
+  let cur = (state.checkins[today] || 0) > 0 ? today : addDays(today, -1);
+  let streak = 0;
+  while ((state.checkins[cur] || 0) > 0) {
+    streak++;
+    cur = addDays(cur, -1);
+  }
+  return streak;
 }
 
-function getWordStatus(word) {
-  return state.statuses[word]?.status || 'none';
+function renderWeekDots() {
+  const today = todayStr();
+  const labels = ['日', '一', '二', '三', '四', '五', '六'];
+  let html = '';
+  for (let i = -6; i <= 0; i++) {
+    const dStr = addDays(today, i);
+    const parts = dStr.split('-').map(Number);
+    const wd = labels[new Date(parts[0], parts[1] - 1, parts[2]).getDay()];
+    const count = state.checkins[dStr] || 0;
+    const cls = 'day-dot' + (count > 0 ? ' lit' : '') + (i === 0 ? ' today-ring' : '');
+    html += '<div class="day-dot-wrap" title="' + dStr + '：' + count + '词"><span class="' + cls + '"></span><span>' + wd + '</span></div>';
+  }
+  el.weekDots.innerHTML = html;
 }
 
 function getDueWordsSorted() {
@@ -192,14 +265,12 @@ function getDueWordsSorted() {
   for (const w of state.words) {
     const rec = state.statuses[w.word];
     if (!rec || !rec.nextReview) continue;
-    if (rec.nextReview <= today) {
-      due.push({ item: w, rec });
-    }
+    if (rec.nextReview <= today) due.push({ item: w, rec });
   }
   due.sort((a, b) => {
-    const aStubborn = (a.rec.lapses || 0) >= 3 || a.rec.status === 'unknown' ? 1 : 0;
-    const bStubborn = (b.rec.lapses || 0) >= 3 || b.rec.status === 'unknown' ? 1 : 0;
-    if (aStubborn !== bStubborn) return bStubborn - aStubborn;
+    const aStub = (a.rec.lapses || 0) >= 3 || a.rec.status === 'unknown' ? 1 : 0;
+    const bStub = (b.rec.lapses || 0) >= 3 || b.rec.status === 'unknown' ? 1 : 0;
+    if (aStub !== bStub) return bStub - aStub;
     if (a.rec.nextReview !== b.rec.nextReview) return a.rec.nextReview < b.rec.nextReview ? -1 : 1;
     return (a.rec.stage || 0) - (b.rec.stage || 0);
   });
@@ -304,22 +375,15 @@ function renderMemoryMetaHtml(word) {
   dots += '</span>';
 
   let tags = '';
-  if ((rec.lapses || 0) >= 3) {
-    tags += '<span class="mem-tag mem-tag-stubborn">顽固词</span>';
-  }
+  if ((rec.lapses || 0) >= 3) tags += '<span class="mem-tag mem-tag-stubborn">顽固词</span>';
   if (stage >= 6) {
     tags += '<span class="mem-tag mem-tag-mastered">长期掌握</span>';
   } else if (rec.nextReview) {
     const d = diffDays(today, rec.nextReview);
-    if (d < 0) {
-      tags += '<span class="mem-tag mem-tag-due">超期 ' + Math.abs(d) + ' 天</span>';
-    } else if (d === 0) {
-      tags += '<span class="mem-tag mem-tag-due">今日到期</span>';
-    } else if (d === 1) {
-      tags += '<span class="mem-tag mem-tag-next">明天复习</span>';
-    } else {
-      tags += '<span class="mem-tag mem-tag-next">' + d + '天后复习</span>';
-    }
+    if (d < 0) tags += '<span class="mem-tag mem-tag-due">超期 ' + Math.abs(d) + ' 天</span>';
+    else if (d === 0) tags += '<span class="mem-tag mem-tag-due">今日到期</span>';
+    else if (d === 1) tags += '<span class="mem-tag mem-tag-next">明天复习</span>';
+    else tags += '<span class="mem-tag mem-tag-next">' + d + '天后复习</span>';
   }
   return '<div class="memory-meta">' + dots + tags + '</div>';
 }
@@ -333,19 +397,18 @@ function getKnownNextHint(word) {
 }
 
 function updateStatsUI() {
-  let known = 0, fuzzy = 0, unknown = 0, mastered = 0;
+  let known = 0, mastered = 0;
   for (const key of Object.keys(state.statuses)) {
     const rec = state.statuses[key];
     if (!rec) continue;
     if (rec.status === 'known') known++;
-    else if (rec.status === 'fuzzy') fuzzy++;
-    else if (rec.status === 'unknown') unknown++;
     if ((rec.stage || 0) >= 6) mastered++;
   }
   el.statKnown.textContent = known;
-  el.statFuzzy.textContent = fuzzy;
-  el.statUnknown.textContent = unknown;
   el.statMastered.textContent = mastered;
+  el.todayStudiedCount.textContent = state.checkins[todayStr()] || 0;
+  el.streakDays.textContent = calculateStreak();
+  renderWeekDots();
 
   const forecast = getForecastCounts();
   el.fcTodayCount.textContent = forecast.cToday;
@@ -375,13 +438,18 @@ function updateStatsUI() {
   el.cntFuzzy.textContent = gFuzzy;
   el.cntKnown.textContent = gKnown;
 
-  if (state.scope === 'review') {
+  if (state.viewMode === 'flashcard') {
+    const sprintPct = Math.min(100, Math.round((state.sprintDone / SPRINT_SIZE) * 100));
+    el.groupProgressFill.style.width = sprintPct + '%';
+    const dayLabel = state.scope === 'daily' ? 'Day ' + state.dayIndex + ' · ' : state.scope === 'review' ? '今日复习 · ' : '';
+    el.groupProgressText.textContent = dayLabel + '本关 ' + state.sprintDone + '/' + SPRINT_SIZE + ' 词';
+  } else if (state.scope === 'review') {
     el.groupProgressFill.style.width = forecast.cToday === 0 ? '100%' : '0%';
-    el.groupProgressText.textContent = forecast.cToday === 0 ? '今日复习已全部清零' : '今日剩余待复习 ' + base.length + ' 词';
+    el.groupProgressText.textContent = forecast.cToday === 0 ? '今日复习已清零' : '剩余待复习 ' + base.length + ' 词';
   } else {
     const pct = base.length > 0 ? Math.round((gKnown / base.length) * 100) : 0;
     el.groupProgressFill.style.width = pct + '%';
-    el.groupProgressText.textContent = '本组已掌握 ' + gKnown + ' / ' + base.length + '（' + pct + '%）';
+    el.groupProgressText.textContent = '本组掌握 ' + gKnown + '/' + base.length + '（' + pct + '%）';
   }
 }
 
@@ -405,15 +473,15 @@ function renderListView(items) {
   if (items.length === 0) {
     const msg =
       state.scope === 'review'
-        ? '今日到期复习已全部清零！去「每日计划」学新词吧。'
-        : '当前筛选条件下没有单词，试试切换筛选状态或清空搜索框。';
+        ? '今日到期复习已全部清零！切到「每日40」学新词吧。'
+        : '当前筛选条件下没有单词，点右上角「筛选」调整条件。';
     el.listView.innerHTML = '<div class="empty-state">' + msg + '</div>';
     return;
   }
   const displayItems = items.slice(0, 200);
   const extraNotice =
     items.length > 200
-      ? '<div class="empty-state">当前共 ' + items.length + ' 词，为保持手机流畅仅展示前 200 词；建议使用「每日计划」或选择具体章节。</div>'
+      ? '<div class="empty-state">当前共 ' + items.length + ' 词，为保持手机流畅仅展示前 200 词；建议使用「每日40」或选择具体章节。</div>'
       : '';
 
   const html = displayItems
@@ -455,12 +523,13 @@ function renderListView(items) {
 }
 
 function renderFlashcardView(items) {
+  el.fcSprintPill.textContent = '本关 ' + state.sprintDone + ' / ' + SPRINT_SIZE;
   if (items.length === 0) {
     el.fcChapter.textContent = '';
     el.fcCounter.textContent = '0 / 0';
     el.fcMemoryMeta.innerHTML = '';
     el.fcWord.textContent = state.scope === 'review' ? '今日复习已清零' : '本组已清空';
-    el.fcPhonetic.textContent = state.scope === 'review' ? '棒！可以切到「每日计划」继续背新词了' : '切换筛选条件或进入下一天继续背词吧';
+    el.fcPhonetic.textContent = state.scope === 'review' ? '太棒了！去「每日40」继续刷新词吧' : '切换下一天或调整筛选继续刷词';
     el.fcRevealArea.classList.add('hidden');
     el.fcBack.classList.add('hidden');
     return;
@@ -513,14 +582,9 @@ function render() {
   }
 }
 
-function persistStatuses() {
-  localStorage.setItem(STORAGE_KEY_STATUS, JSON.stringify(state.statuses));
-}
-
-function persistNotes() {
-  localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(state.notes));
-}
-
+function persistStatuses() { localStorage.setItem(STORAGE_KEY_STATUS, JSON.stringify(state.statuses)); }
+function persistNotes() { localStorage.setItem(STORAGE_KEY_NOTES, JSON.stringify(state.notes)); }
+function persistCheckins() { localStorage.setItem(STORAGE_KEY_CHECKIN, JSON.stringify(state.checkins)); }
 function persistPrefs() {
   localStorage.setItem(
     STORAGE_KEY_PREFS,
@@ -536,6 +600,9 @@ function persistPrefs() {
 }
 
 function loadLocalData() {
+  const savedTheme = localStorage.getItem(STORAGE_KEY_THEME);
+  applyTheme(savedTheme || 'light');
+
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_STATUS) || '{}');
     const migrated = {};
@@ -545,9 +612,8 @@ function loadLocalData() {
     }
     state.statuses = migrated;
   } catch (_) {}
-  try {
-    state.notes = JSON.parse(localStorage.getItem(STORAGE_KEY_NOTES) || '{}');
-  } catch (_) {}
+  try { state.notes = JSON.parse(localStorage.getItem(STORAGE_KEY_NOTES) || '{}'); } catch (_) {}
+  try { state.checkins = JSON.parse(localStorage.getItem(STORAGE_KEY_CHECKIN) || '{}'); } catch (_) {}
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}');
     if (['review', 'daily', 'chapter'].includes(saved.scope)) state.scope = saved.scope;
@@ -556,13 +622,38 @@ function loadLocalData() {
     if (typeof saved.chapter === 'string') state.chapter = saved.chapter;
     if ([0, 60, 80, 120].includes(saved.reviewLimit)) state.reviewLimit = saved.reviewLimit;
     if (saved.viewMode === 'list' || saved.viewMode === 'flashcard') state.viewMode = saved.viewMode;
+    else state.viewMode = window.innerWidth <= 720 ? 'flashcard' : 'list';
   } catch (_) {}
 }
 
-function applyEbbinghausMark(word, mark) {
+function showSprintClear(isReviewCleared) {
+  launchConfetti();
+  const streak = calculateStreak();
+  const todayCount = state.checkins[todayStr()] || 0;
+  if (isReviewCleared) {
+    el.sprintEmoji.textContent = '🏆';
+    el.sprintTitle.textContent = '今日复习全部清零！';
+    el.sprintDesc.textContent = '今日已刷 ' + todayCount + ' 词 · 连续打卡 ' + streak + ' 天';
+    el.sprintContinueBtn.textContent = '去「每日40」刷新词 →';
+    el.sprintContinueBtn.dataset.action = 'goto-daily';
+  } else {
+    el.sprintEmoji.textContent = '🎉';
+    el.sprintTitle.textContent = '本关 10 词完成！';
+    el.sprintDesc.textContent = '今日已累计刷 ' + todayCount + ' 词 · 连续打卡 ' + streak + ' 天，趁热再来 10 个？';
+    el.sprintContinueBtn.textContent = '继续下一组 10 词 →';
+    el.sprintContinueBtn.dataset.action = 'continue';
+  }
+  el.sprintOverlay.classList.remove('hidden');
+}
+
+function applyEbbinghausMark(word, mark, fromFlashcard = false) {
   const today = todayStr();
   const cur = getRecord(word) || { stage: 0, lapses: 0 };
   let nextRec;
+
+  // Record daily checkin
+  state.checkins[today] = (state.checkins[today] || 0) + 1;
+  persistCheckins();
 
   if (mark === 'known') {
     const nextStage = Math.min(6, (cur.stage || 0) + 1);
@@ -574,7 +665,12 @@ function applyEbbinghausMark(word, mark) {
       lapses: cur.lapses || 0,
       updatedAt: new Date().toISOString()
     };
-    showToast(nextStage >= 6 ? '已进入长期掌握（30天后复查）' : '已掌握 · ' + days + ' 天后复习');
+    state.combo++;
+    if (state.combo > 0 && state.combo % 5 === 0) {
+      showCombo(state.combo);
+    } else {
+      showToast(nextStage >= 6 ? '长期掌握 · 30天后复查' : '已掌握 · ' + days + ' 天后复习');
+    }
   } else if (mark === 'fuzzy') {
     const nextStage = Math.max(1, (cur.stage || 1) - 1);
     nextRec = {
@@ -584,7 +680,8 @@ function applyEbbinghausMark(word, mark) {
       lapses: (cur.lapses || 0) + 1,
       updatedAt: new Date().toISOString()
     };
-    showToast('已标模糊 · 明天再次复习');
+    state.combo = 0;
+    showToast('已标模糊 · 明天再看');
   } else {
     nextRec = {
       status: 'unknown',
@@ -593,20 +690,36 @@ function applyEbbinghausMark(word, mark) {
       lapses: (cur.lapses || 0) + 1,
       updatedAt: new Date().toISOString()
     };
-    showToast(state.scope === 'review' ? '已放入本轮末尾重考' : '已加入今日复习队列');
+    state.combo = 0;
+    showToast(state.scope === 'review' ? '已放入本轮末尾重考' : '已加入今日复习');
   }
 
   state.statuses[word] = nextRec;
   persistStatuses();
 
-  // Update review queue dynamically
+  let reviewJustCleared = false;
   if (state.scope === 'review') {
     const idx = state.reviewQueue.indexOf(word);
     if (idx !== -1) state.reviewQueue.splice(idx, 1);
-    if (mark === 'unknown') {
-      state.reviewQueue.push(word);
-    }
+    if (mark === 'unknown') state.reviewQueue.push(word);
     state.fcRevealed = false;
+    if (state.reviewQueue.length === 0) reviewJustCleared = true;
+  }
+
+  if (fromFlashcard) {
+    state.sprintDone++;
+    if (reviewJustCleared) {
+      state.sprintDone = 0;
+      render();
+      showSprintClear(true);
+      return;
+    }
+    if (state.sprintDone >= SPRINT_SIZE) {
+      state.sprintDone = 0;
+      render();
+      showSprintClear(false);
+      return;
+    }
   }
 
   render();
@@ -618,7 +731,7 @@ function saveNote(word, noteText) {
   if (clean) state.notes[word] = clean;
   else delete state.notes[word];
   persistNotes();
-  showToast('记忆笔记已保存');
+  showToast('笔记已保存');
 }
 
 function applyScopeUI() {
@@ -629,16 +742,110 @@ function applyScopeUI() {
   el.reviewBanner.classList.toggle('hidden', state.scope !== 'review');
 }
 
+function toggleDrawer(force) {
+  state.drawerOpen = typeof force === 'boolean' ? force : !state.drawerOpen;
+  el.filterDrawer.classList.toggle('hidden', !state.drawerOpen);
+  el.drawerToggleBtn.classList.toggle('active', state.drawerOpen);
+}
+
+// Swipe gestures for flashcard (Right = known, Left = unknown)
+function bindSwipeGestures() {
+  let startX = 0, startY = 0, dx = 0, tracking = false, isHorizontal = null;
+  const card = el.flashcardBox;
+
+  card.addEventListener('touchstart', (e) => {
+    if (e.target.closest('button, input, .cloze-blank')) return;
+    if (e.touches.length !== 1) return;
+    startX = e.touches[0].clientX;
+    startY = e.touches[0].clientY;
+    dx = 0;
+    tracking = true;
+    isHorizontal = null;
+  }, { passive: true });
+
+  card.addEventListener('touchmove', (e) => {
+    if (!tracking || e.touches.length !== 1) return;
+    const curX = e.touches[0].clientX - startX;
+    const curY = e.touches[0].clientY - startY;
+    if (isHorizontal === null) {
+      if (Math.abs(curX) > 10 || Math.abs(curY) > 10) {
+        isHorizontal = Math.abs(curX) > Math.abs(curY);
+      }
+      return;
+    }
+    if (!isHorizontal) return;
+    dx = curX;
+    card.classList.add('dragging');
+    const rot = Math.max(-12, Math.min(12, dx * 0.045));
+    card.style.transform = 'translateX(' + dx + 'px) rotate(' + rot + 'deg)';
+    card.classList.toggle('swipe-right', dx > 42);
+    card.classList.toggle('swipe-left', dx < -42);
+  }, { passive: true });
+
+  function resetCard() {
+    card.classList.remove('dragging', 'swipe-right', 'swipe-left');
+    card.style.transform = '';
+    card.style.opacity = '';
+  }
+
+  card.addEventListener('touchend', () => {
+    if (!tracking) return;
+    tracking = false;
+    if (!isHorizontal) {
+      resetCard();
+      return;
+    }
+    const items = getFilteredWords();
+    const item = items[state.fcIndex];
+    if (item && Math.abs(dx) > 85) {
+      const mark = dx > 0 ? 'known' : 'unknown';
+      const flyX = dx > 0 ? 360 : -360;
+      card.classList.remove('dragging');
+      card.style.transform = 'translateX(' + flyX + 'px) rotate(' + (dx > 0 ? 14 : -14) + 'deg)';
+      card.style.opacity = '0';
+      setTimeout(() => {
+        resetCard();
+        const wasReview = state.scope === 'review';
+        applyEbbinghausMark(item.word, mark, true);
+        if (!wasReview && state.fcIndex < items.length - 1) {
+          state.fcIndex++;
+          state.fcRevealed = false;
+          render();
+        }
+      }, 170);
+    } else {
+      resetCard();
+    }
+  });
+}
+
 function bindEvents() {
+  el.themeToggleBtn.addEventListener('click', () => {
+    applyTheme(state.theme === 'dark' ? 'light' : 'dark');
+  });
+
+  el.drawerToggleBtn.addEventListener('click', () => toggleDrawer());
+  el.streakPill.addEventListener('click', () => toggleDrawer());
+
+  el.sprintContinueBtn.addEventListener('click', () => {
+    el.sprintOverlay.classList.add('hidden');
+    if (el.sprintContinueBtn.dataset.action === 'goto-daily') {
+      state.scope = 'daily';
+      state.fcIndex = 0;
+      state.fcRevealed = false;
+      applyScopeUI();
+      persistPrefs();
+      render();
+    }
+  });
+
   el.scopeMode.addEventListener('click', (e) => {
     const btn = e.target.closest('.seg-btn');
     if (!btn) return;
     state.scope = btn.dataset.scope;
     state.fcIndex = 0;
     state.fcRevealed = false;
-    if (state.scope === 'review') {
-      rebuildReviewQueue();
-    }
+    if (state.scope === 'review') rebuildReviewQueue();
     applyScopeUI();
     persistPrefs();
     render();
@@ -738,12 +945,12 @@ function bindEvents() {
     render();
   });
 
-  // Export & Import JSON backup
   el.exportBtn.addEventListener('click', () => {
     const payload = {
       exportedAt: new Date().toISOString(),
       statuses: state.statuses,
-      notes: state.notes
+      notes: state.notes,
+      checkins: state.checkins
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -752,7 +959,7 @@ function bindEvents() {
     a.download = 'ielts-vocab-backup-' + todayStr() + '.json';
     a.click();
     URL.revokeObjectURL(url);
-    showToast('已导出进度与艾宾浩斯排期备份');
+    showToast('已导出备份');
   });
 
   el.importBtn.addEventListener('click', () => el.importFile.click());
@@ -772,6 +979,10 @@ function bindEvents() {
         state.notes = { ...state.notes, ...parsed.notes };
         persistNotes();
       }
+      if (parsed.checkins && typeof parsed.checkins === 'object') {
+        state.checkins = { ...state.checkins, ...parsed.checkins };
+        persistCheckins();
+      }
       rebuildReviewQueue();
       render();
       showToast('备份导入成功！');
@@ -785,7 +996,7 @@ function bindEvents() {
   el.listView.addEventListener('click', (e) => {
     const markBtn = e.target.closest('.mark-btn');
     if (markBtn) {
-      applyEbbinghausMark(markBtn.dataset.word, markBtn.dataset.mark);
+      applyEbbinghausMark(markBtn.dataset.word, markBtn.dataset.mark, false);
       return;
     }
     const meaningBox = e.target.closest('[data-role="meaning"]');
@@ -800,38 +1011,18 @@ function bindEvents() {
     }
   });
 
-  el.listView.addEventListener(
-    'blur',
-    (e) => {
-      if (e.target.matches('.note-input[data-note-word]')) {
-        saveNote(e.target.dataset.noteWord, e.target.value);
-      }
-    },
-    true
-  );
+  el.listView.addEventListener('blur', (e) => {
+    if (e.target.matches('.note-input[data-note-word]')) saveNote(e.target.dataset.noteWord, e.target.value);
+  }, true);
 
   el.listView.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && e.target.matches('.note-input[data-note-word]')) {
-      e.target.blur();
-    }
+    if (e.key === 'Enter' && e.target.matches('.note-input[data-note-word]')) e.target.blur();
   });
 
-  el.fcRevealBtn.addEventListener('click', () => {
-    state.fcRevealed = true;
-    render();
-  });
-
-  el.fcPrevBtn.addEventListener('click', () => {
-    state.fcIndex--;
-    state.fcRevealed = false;
-    render();
-  });
-
-  el.fcNextBtn.addEventListener('click', () => {
-    state.fcIndex++;
-    state.fcRevealed = false;
-    render();
-  });
+  el.fcRevealBtn.addEventListener('click', () => { state.fcRevealed = true; render(); });
+  el.fcWordWrap.addEventListener('click', () => { state.fcRevealed = !state.fcRevealed; render(); });
+  el.fcPrevBtn.addEventListener('click', () => { state.fcIndex--; state.fcRevealed = false; render(); });
+  el.fcNextBtn.addEventListener('click', () => { state.fcIndex++; state.fcRevealed = false; render(); });
 
   document.querySelectorAll('#flashcardView .mark-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -839,7 +1030,7 @@ function bindEvents() {
       const item = items[state.fcIndex];
       if (!item) return;
       const wasReview = state.scope === 'review';
-      applyEbbinghausMark(item.word, btn.dataset.mark);
+      applyEbbinghausMark(item.word, btn.dataset.mark, true);
       if (!wasReview && state.fcIndex < items.length - 1) {
         state.fcIndex++;
         state.fcRevealed = false;
@@ -859,7 +1050,6 @@ function bindEvents() {
   el.fcNoteInput.addEventListener('blur', () => {
     if (el.fcNoteInput.dataset.word) saveNote(el.fcNoteInput.dataset.word, el.fcNoteInput.value);
   });
-
   el.fcNoteInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') el.fcNoteInput.blur();
   });
@@ -887,7 +1077,7 @@ function bindEvents() {
       const item = items[state.fcIndex];
       if (item) {
         const wasReview = state.scope === 'review';
-        applyEbbinghausMark(item.word, map[e.key]);
+        applyEbbinghausMark(item.word, map[e.key], true);
         if (!wasReview && state.fcIndex < items.length - 1) {
           state.fcIndex++;
           state.fcRevealed = false;
@@ -896,6 +1086,8 @@ function bindEvents() {
       }
     }
   });
+
+  bindSwipeGestures();
 }
 
 async function init() {
