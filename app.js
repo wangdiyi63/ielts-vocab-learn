@@ -647,7 +647,8 @@ function mergeAllWords() {
   state.totalWords = merged.length;
   populateDaySelect();
   populateChapterSelect();
-  if (el.chapterSelect.querySelector('option[value="' + CSS.escape(state.chapter) + '"]')) {
+  const hasChapter = Array.from(el.chapterSelect.options).some((o) => o.value === state.chapter);
+  if (hasChapter) {
     el.chapterSelect.value = state.chapter;
   } else {
     state.chapter = 'ALL';
@@ -1101,36 +1102,47 @@ function bindEvents() {
   });
 
   el.cwSaveBtn.addEventListener('click', () => {
-    const word = el.cwWord.value.trim();
-    const meaning = el.cwMeaning.value.trim();
-    if (!word || !meaning) {
-      showToast('请至少填写英文单词和中文释义');
-      return;
+    try {
+      const word = el.cwWord.value.trim();
+      const meaning = el.cwMeaning.value.trim();
+      const enDef = el.cwEnDef.value.trim();
+      if (!word) {
+        showToast('请先填写英文单词');
+        el.cwWord.focus();
+        return;
+      }
+      if (!meaning && !enDef) {
+        showToast('请填写中文释义，或先点「自动补全」获取英英释义');
+        el.cwMeaning.focus();
+        return;
+      }
+      const exEn = el.cwExEn.value.trim();
+      const exZh = el.cwExZh.value.trim();
+      const newItem = {
+        word,
+        meaning: meaning || '（见下方英英释义）',
+        phonetic: el.cwPhonetic.value.trim(),
+        enDef,
+        examples: exEn ? [{ en: exEn, zh: exZh }] : []
+      };
+      if (state.editingWord && state.editingWord !== word) {
+        state.customWords = state.customWords.filter((c) => c.word !== state.editingWord);
+      }
+      upsertCustomWord(newItem, el.cwAddToReview.checked);
+      const note = el.cwNote.value.trim();
+      if (note) {
+        state.notes[word] = note;
+        persistNotes();
+      }
+      persistCustomWords();
+      mergeAllWords();
+      rebuildReviewQueue();
+      closeAddWordModal();
+      render();
+      showToast('已保存生词「' + word + '」');
+    } catch (err) {
+      showToast('保存出错：' + (err && err.message ? err.message : '请重试'));
     }
-    const exEn = el.cwExEn.value.trim();
-    const exZh = el.cwExZh.value.trim();
-    const newItem = {
-      word,
-      meaning,
-      phonetic: el.cwPhonetic.value.trim(),
-      enDef: el.cwEnDef.value.trim(),
-      examples: exEn ? [{ en: exEn, zh: exZh }] : []
-    };
-    if (state.editingWord && state.editingWord !== word) {
-      state.customWords = state.customWords.filter((c) => c.word !== state.editingWord);
-    }
-    upsertCustomWord(newItem, el.cwAddToReview.checked);
-    const note = el.cwNote.value.trim();
-    if (note) {
-      state.notes[word] = note;
-      persistNotes();
-    }
-    persistCustomWords();
-    mergeAllWords();
-    rebuildReviewQueue();
-    closeAddWordModal();
-    render();
-    showToast('已保存生词「' + word + '」');
   });
 
   el.cwBatchSaveBtn.addEventListener('click', () => {
