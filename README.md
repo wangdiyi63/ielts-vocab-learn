@@ -21,6 +21,6 @@
 
 ## iPhone 离线使用方式
 
-1. 用 iPhone **Safari** 打开 https://wangdiyi63.github.io/ielts-vocab-learn/；
+1. 用 iPhone **Safari** 打开 [https://wangdiyi63.github.io/ielts-vocab-learn/](https://wangdiyi63.github.io/ielts-vocab-learn/) ；
 2. 点击底部「分享」→「添加到主屏幕」→「添加」；
 3. 以后从桌面图标打开即可全屏离线背词。

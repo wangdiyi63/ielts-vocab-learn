@@ -408,11 +408,34 @@ input[type="text"]:focus {
 .meaning-box {
   font-size: 0.96rem;
   color: var(--text);
-  padding: 6px 10px;
+  padding: 7px 10px;
   background: var(--surface-soft);
   border-radius: 8px;
   border: 1px solid var(--border);
   cursor: pointer;
+}
+
+.meaning-zh {
+  font-weight: 500;
+}
+
+.meaning-en {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border);
+  line-height: 1.45;
+}
+
+.meaning-box.masked .meaning-zh,
+.meaning-box.masked .meaning-en {
+  visibility: hidden;
+}
+
+.meaning-box.masked.revealed .meaning-zh,
+.meaning-box.masked.revealed .meaning-en {
+  visibility: visible;
 }
 
 .meaning-box.masked {

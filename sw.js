@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ielts-vocab-v2-1798382130360';
+const CACHE_NAME = 'ielts-vocab-v2-1798382840833';
 const ASSETS = [
   './',
   './index.html',

@@ -433,7 +433,10 @@ function renderListView(items) {
         '</div>' +
         '<span class="chapter-tag">' + escapeHtml(item.title) + '</span>' +
         '</div>' +
-        '<div class="meaning-box ' + maskedCls + '" data-role="meaning">' + escapeHtml(item.meaning) + '</div>' +
+        '<div class="meaning-box ' + maskedCls + '" data-role="meaning">' +
+        '<div class="meaning-zh">' + escapeHtml(item.meaning) + '</div>' +
+        (item.enDef ? '<div class="meaning-en">' + escapeHtml(item.enDef) + '</div>' : '') +
+        '</div>' +
         '<div class="examples-box">' + renderExamplesHtml(item.word) + '</div>' +
         '<div class="note-row">' +
         '<input type="text" class="note-input" data-note-word="' + escapeHtml(item.word) + '" value="' + escapeHtml(note) + '" placeholder="写一句自己的记忆联想（自动保存）" />' +
@@ -472,7 +475,9 @@ function renderFlashcardView(items) {
   el.fcMemoryMeta.innerHTML = renderMemoryMetaHtml(item.word);
   el.fcWord.textContent = item.word;
   el.fcPhonetic.textContent = item.phonetic || '';
-  el.fcMeaning.textContent = item.meaning;
+  el.fcMeaning.innerHTML =
+    '<div class="meaning-zh">' + escapeHtml(item.meaning) + '</div>' +
+    (item.enDef ? '<div class="meaning-en">' + escapeHtml(item.enDef) + '</div>' : '');
   el.fcExamples.innerHTML = renderExamplesHtml(item.word);
   el.fcNoteInput.value = state.notes[item.word] || '';
   el.fcNoteInput.dataset.word = item.word;
@@ -914,7 +919,8 @@ async function init() {
       word,
       meaning: row[1] || '',
       title: chapters[row[2]] || '未分类',
-      phonetic: row[3] || ''
+      phonetic: row[3] || '',
+      enDef: row[5] || ''
     };
     state.wordMap.set(word, obj);
     return obj;
