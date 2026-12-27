@@ -2,24 +2,30 @@ const STORAGE_KEY_STATUS = 'ielts_vocab_statuses_v1';
 const STORAGE_KEY_NOTES = 'ielts_vocab_notes_v1';
 const STORAGE_KEY_PREFS = 'ielts_vocab_prefs_v1';
 
+// Ebbinghaus intervals in days for stages 1..6
+const EBBINGHAUS_INTERVALS = [1, 2, 4, 7, 15, 30];
+
 const state = {
   words: [],
+  wordMap: new Map(),
   examples: {},
   statuses: {},
   notes: {},
-  cachedExamples: 0,
   totalWords: 0,
 
-  scope: 'daily',
+  scope: 'daily', // 'review' | 'daily' | 'chapter'
   dailySize: 40,
   dayIndex: 1,
   chapter: 'ALL',
+  reviewLimit: 0,
   statusFilter: 'all',
   search: '',
   viewMode: 'list',
   hideMeaning: false,
   clozeMode: false,
 
+  // Session review queue (word strings) so 'unknown' can re-queue to end cleanly
+  reviewQueue: [],
   fcIndex: 0,
   fcRevealed: false
 };
@@ -28,17 +34,24 @@ const el = {
   statKnown: document.getElementById('statKnown'),
   statFuzzy: document.getElementById('statFuzzy'),
   statUnknown: document.getElementById('statUnknown'),
-  statCached: document.getElementById('statCached'),
-  statTotal: document.getElementById('statTotal'),
+  statMastered: document.getElementById('statMastered'),
+  dueBadge: document.getElementById('dueBadge'),
 
   scopeMode: document.getElementById('scopeMode'),
   dailyControls: document.getElementById('dailyControls'),
   chapterControls: document.getElementById('chapterControls'),
+  reviewControls: document.getElementById('reviewControls'),
+  reviewBanner: document.getElementById('reviewBanner'),
+  fcTodayCount: document.getElementById('fcTodayCount'),
+  fcTomorrowCount: document.getElementById('fcTomorrowCount'),
+  fcDayAfterCount: document.getElementById('fcDayAfterCount'),
+
   dailySizeSelect: document.getElementById('dailySizeSelect'),
   daySelect: document.getElementById('daySelect'),
   prevDayBtn: document.getElementById('prevDayBtn'),
   nextDayBtn: document.getElementById('nextDayBtn'),
   chapterSelect: document.getElementById('chapterSelect'),
+  reviewLimitSelect: document.getElementById('reviewLimitSelect'),
   searchInput: document.getElementById('searchInput'),
   viewMode: document.getElementById('viewMode'),
 
@@ -62,6 +75,7 @@ const el = {
   flashcardView: document.getElementById('flashcardView'),
   fcChapter: document.getElementById('fcChapter'),
   fcCounter: document.getElementById('fcCounter'),
+  fcMemoryMeta: document.getElementById('fcMemoryMeta'),
   fcWord: document.getElementById('fcWord'),
   fcPhonetic: document.getElementById('fcPhonetic'),
   fcRevealArea: document.getElementById('fcRevealArea'),
@@ -70,16 +84,46 @@ const el = {
   fcMeaning: document.getElementById('fcMeaning'),
   fcExamples: document.getElementById('fcExamples'),
   fcNoteInput: document.getElementById('fcNoteInput'),
+  hintUnknown: document.getElementById('hintUnknown'),
+  hintFuzzy: document.getElementById('hintFuzzy'),
+  hintKnown: document.getElementById('hintKnown'),
   fcPrevBtn: document.getElementById('fcPrevBtn'),
   fcNextBtn: document.getElementById('fcNextBtn'),
   toast: document.getElementById('toast')
 };
 
+// Local date helpers (YYYY-MM-DD in user's local timezone)
+function formatDateLocal(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
+}
+
+function todayStr() {
+  return formatDateLocal(new Date());
+}
+
+function addDays(dateStr, days) {
+  const parts = dateStr.split('-').map(Number);
+  const d = new Date(parts[0], parts[1] - 1, parts[2]);
+  d.setDate(d.getDate() + days);
+  return formatDateLocal(d);
+}
+
+function diffDays(fromStr, toStr) {
+  const a = fromStr.split('-').map(Number);
+  const b = toStr.split('-').map(Number);
+  const da = new Date(a[0], a[1] - 1, a[2]);
+  const db = new Date(b[0], b[1] - 1, b[2]);
+  return Math.round((db - da) / 86400000);
+}
+
 function showToast(msg) {
   el.toast.textContent = msg;
   el.toast.classList.remove('hidden');
   clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(() => el.toast.classList.add('hidden'), 2400);
+  showToast._timer = setTimeout(() => el.toast.classList.add('hidden'), 2200);
 }
 
 function escapeHtml(str) {
@@ -118,11 +162,79 @@ function formatSentence(sentence, word, isCloze) {
   }
 }
 
+// Migrate old records without Ebbinghaus fields
+function normalizeRecord(rec) {
+  if (!rec || !rec.status) return null;
+  if (typeof rec.stage === 'number' && typeof rec.nextReview === 'string') {
+    return rec;
+  }
+  const baseDate = rec.updatedAt ? rec.updatedAt.slice(0, 10) : todayStr();
+  if (rec.status === 'known') {
+    return { status: 'known', stage: 1, nextReview: addDays(baseDate, 1), lapses: 0, updatedAt: rec.updatedAt || new Date().toISOString() };
+  }
+  if (rec.status === 'fuzzy') {
+    return { status: 'fuzzy', stage: 1, nextReview: addDays(baseDate, 1), lapses: 1, updatedAt: rec.updatedAt || new Date().toISOString() };
+  }
+  return { status: 'unknown', stage: 0, nextReview: todayStr(), lapses: 1, updatedAt: rec.updatedAt || new Date().toISOString() };
+}
+
+function getRecord(word) {
+  return state.statuses[word] || null;
+}
+
 function getWordStatus(word) {
   return state.statuses[word]?.status || 'none';
 }
 
+function getDueWordsSorted() {
+  const today = todayStr();
+  const due = [];
+  for (const w of state.words) {
+    const rec = state.statuses[w.word];
+    if (!rec || !rec.nextReview) continue;
+    if (rec.nextReview <= today) {
+      due.push({ item: w, rec });
+    }
+  }
+  due.sort((a, b) => {
+    const aStubborn = (a.rec.lapses || 0) >= 3 || a.rec.status === 'unknown' ? 1 : 0;
+    const bStubborn = (b.rec.lapses || 0) >= 3 || b.rec.status === 'unknown' ? 1 : 0;
+    if (aStubborn !== bStubborn) return bStubborn - aStubborn;
+    if (a.rec.nextReview !== b.rec.nextReview) return a.rec.nextReview < b.rec.nextReview ? -1 : 1;
+    return (a.rec.stage || 0) - (b.rec.stage || 0);
+  });
+  const limit = state.reviewLimit > 0 ? state.reviewLimit : due.length;
+  return due.slice(0, limit).map((x) => x.item);
+}
+
+function rebuildReviewQueue() {
+  state.reviewQueue = getDueWordsSorted().map((w) => w.word);
+}
+
+function getForecastCounts() {
+  const today = todayStr();
+  const tomorrow = addDays(today, 1);
+  const dayAfter = addDays(today, 2);
+  let cToday = 0, cTomorrow = 0, cDayAfter = 0;
+  for (const key of Object.keys(state.statuses)) {
+    const rec = state.statuses[key];
+    if (!rec || !rec.nextReview) continue;
+    if (rec.nextReview <= today) cToday++;
+    else if (rec.nextReview === tomorrow) cTomorrow++;
+    else if (rec.nextReview === dayAfter) cDayAfter++;
+  }
+  return { cToday, cTomorrow, cDayAfter };
+}
+
 function getBaseGroupWords() {
+  if (state.scope === 'review') {
+    const items = [];
+    for (const wStr of state.reviewQueue) {
+      const obj = state.wordMap.get(wStr);
+      if (obj) items.push(obj);
+    }
+    return items;
+  }
   if (state.scope === 'daily') {
     const start = (state.dayIndex - 1) * state.dailySize;
     return state.words.slice(start, start + state.dailySize);
@@ -178,19 +290,75 @@ function populateChapterSelect() {
   el.chapterSelect.innerHTML = html;
 }
 
+function renderMemoryMetaHtml(word) {
+  const rec = getRecord(word);
+  if (!rec) return '';
+  const stage = rec.stage || 0;
+  const today = todayStr();
+
+  let dots = '<span class="stage-dots" title="艾宾浩斯记忆阶段 ' + stage + '/6">';
+  for (let i = 1; i <= 6; i++) {
+    const cls = i <= stage ? (rec.status === 'fuzzy' ? 'stage-dot fuzzy-fill' : 'stage-dot filled') : 'stage-dot';
+    dots += '<span class="' + cls + '"></span>';
+  }
+  dots += '</span>';
+
+  let tags = '';
+  if ((rec.lapses || 0) >= 3) {
+    tags += '<span class="mem-tag mem-tag-stubborn">顽固词</span>';
+  }
+  if (stage >= 6) {
+    tags += '<span class="mem-tag mem-tag-mastered">长期掌握</span>';
+  } else if (rec.nextReview) {
+    const d = diffDays(today, rec.nextReview);
+    if (d < 0) {
+      tags += '<span class="mem-tag mem-tag-due">超期 ' + Math.abs(d) + ' 天</span>';
+    } else if (d === 0) {
+      tags += '<span class="mem-tag mem-tag-due">今日到期</span>';
+    } else if (d === 1) {
+      tags += '<span class="mem-tag mem-tag-next">明天复习</span>';
+    } else {
+      tags += '<span class="mem-tag mem-tag-next">' + d + '天后复习</span>';
+    }
+  }
+  return '<div class="memory-meta">' + dots + tags + '</div>';
+}
+
+function getKnownNextHint(word) {
+  const rec = getRecord(word);
+  const curStage = rec ? rec.stage || 0 : 0;
+  const nextStage = Math.min(6, curStage + 1);
+  const days = EBBINGHAUS_INTERVALS[nextStage - 1];
+  return nextStage >= 6 ? days + '天·长期掌握' : days + '天后复习';
+}
+
 function updateStatsUI() {
-  let known = 0, fuzzy = 0, unknown = 0;
+  let known = 0, fuzzy = 0, unknown = 0, mastered = 0;
   for (const key of Object.keys(state.statuses)) {
-    const st = state.statuses[key]?.status;
-    if (st === 'known') known++;
-    else if (st === 'fuzzy') fuzzy++;
-    else if (st === 'unknown') unknown++;
+    const rec = state.statuses[key];
+    if (!rec) continue;
+    if (rec.status === 'known') known++;
+    else if (rec.status === 'fuzzy') fuzzy++;
+    else if (rec.status === 'unknown') unknown++;
+    if ((rec.stage || 0) >= 6) mastered++;
   }
   el.statKnown.textContent = known;
   el.statFuzzy.textContent = fuzzy;
   el.statUnknown.textContent = unknown;
-  el.statCached.textContent = state.cachedExamples;
-  el.statTotal.textContent = state.totalWords;
+  el.statMastered.textContent = mastered;
+
+  const forecast = getForecastCounts();
+  el.fcTodayCount.textContent = forecast.cToday;
+  el.fcTomorrowCount.textContent = forecast.cTomorrow;
+  el.fcDayAfterCount.textContent = forecast.cDayAfter;
+
+  if (forecast.cToday > 0) {
+    el.dueBadge.textContent = forecast.cToday > 99 ? '99+' : String(forecast.cToday);
+    el.dueBadge.classList.remove('clear');
+  } else {
+    el.dueBadge.textContent = '✓';
+    el.dueBadge.classList.add('clear');
+  }
 
   const base = getBaseGroupWords();
   let gKnown = 0, gFuzzy = 0, gUnknown = 0, gUnlearned = 0;
@@ -207,9 +375,14 @@ function updateStatsUI() {
   el.cntFuzzy.textContent = gFuzzy;
   el.cntKnown.textContent = gKnown;
 
-  const pct = base.length > 0 ? Math.round((gKnown / base.length) * 100) : 0;
-  el.groupProgressFill.style.width = pct + '%';
-  el.groupProgressText.textContent = '本组已掌握 ' + gKnown + ' / ' + base.length + '（' + pct + '%）';
+  if (state.scope === 'review') {
+    el.groupProgressFill.style.width = forecast.cToday === 0 ? '100%' : '0%';
+    el.groupProgressText.textContent = forecast.cToday === 0 ? '今日复习已全部清零' : '今日剩余待复习 ' + base.length + ' 词';
+  } else {
+    const pct = base.length > 0 ? Math.round((gKnown / base.length) * 100) : 0;
+    el.groupProgressFill.style.width = pct + '%';
+    el.groupProgressText.textContent = '本组已掌握 ' + gKnown + ' / ' + base.length + '（' + pct + '%）';
+  }
 }
 
 function renderExamplesHtml(word) {
@@ -230,7 +403,11 @@ function renderExamplesHtml(word) {
 
 function renderListView(items) {
   if (items.length === 0) {
-    el.listView.innerHTML = '<div class="empty-state">当前筛选条件下没有单词，试试切换筛选状态或清空搜索框。</div>';
+    const msg =
+      state.scope === 'review'
+        ? '今日到期复习已全部清零！去「每日计划」学新词吧。'
+        : '当前筛选条件下没有单词，试试切换筛选状态或清空搜索框。';
+    el.listView.innerHTML = '<div class="empty-state">' + msg + '</div>';
     return;
   }
   const displayItems = items.slice(0, 200);
@@ -247,9 +424,12 @@ function renderListView(items) {
       return (
         '<article class="word-card ' + (st !== 'none' ? 'status-' + st : '') + '" data-word="' + escapeHtml(item.word) + '">' +
         '<div class="card-head">' +
+        '<div>' +
         '<div class="word-title-group">' +
         '<span class="word-text">' + escapeHtml(item.word) + '</span>' +
         (item.phonetic ? '<span class="phonetic-text">' + escapeHtml(item.phonetic) + '</span>' : '') +
+        '</div>' +
+        renderMemoryMetaHtml(item.word) +
         '</div>' +
         '<span class="chapter-tag">' + escapeHtml(item.title) + '</span>' +
         '</div>' +
@@ -275,8 +455,9 @@ function renderFlashcardView(items) {
   if (items.length === 0) {
     el.fcChapter.textContent = '';
     el.fcCounter.textContent = '0 / 0';
-    el.fcWord.textContent = '本组已清空';
-    el.fcPhonetic.textContent = '切换筛选条件或进入下一天继续背词吧';
+    el.fcMemoryMeta.innerHTML = '';
+    el.fcWord.textContent = state.scope === 'review' ? '今日复习已清零' : '本组已清空';
+    el.fcPhonetic.textContent = state.scope === 'review' ? '棒！可以切到「每日计划」继续背新词了' : '切换筛选条件或进入下一天继续背词吧';
     el.fcRevealArea.classList.add('hidden');
     el.fcBack.classList.add('hidden');
     return;
@@ -288,12 +469,17 @@ function renderFlashcardView(items) {
 
   el.fcChapter.textContent = item.title;
   el.fcCounter.textContent = (state.fcIndex + 1) + ' / ' + items.length;
+  el.fcMemoryMeta.innerHTML = renderMemoryMetaHtml(item.word);
   el.fcWord.textContent = item.word;
   el.fcPhonetic.textContent = item.phonetic || '';
   el.fcMeaning.textContent = item.meaning;
   el.fcExamples.innerHTML = renderExamplesHtml(item.word);
   el.fcNoteInput.value = state.notes[item.word] || '';
   el.fcNoteInput.dataset.word = item.word;
+
+  el.hintUnknown.textContent = state.scope === 'review' ? '本轮重考' : '今天复习';
+  el.hintFuzzy.textContent = '明天再看';
+  el.hintKnown.textContent = getKnownNextHint(item.word);
 
   if (state.fcRevealed) {
     el.fcRevealArea.classList.add('hidden');
@@ -338,6 +524,7 @@ function persistPrefs() {
       dailySize: state.dailySize,
       dayIndex: state.dayIndex,
       chapter: state.chapter,
+      reviewLimit: state.reviewLimit,
       viewMode: state.viewMode
     })
   );
@@ -345,27 +532,78 @@ function persistPrefs() {
 
 function loadLocalData() {
   try {
-    state.statuses = JSON.parse(localStorage.getItem(STORAGE_KEY_STATUS) || '{}');
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY_STATUS) || '{}');
+    const migrated = {};
+    for (const [k, v] of Object.entries(raw)) {
+      const norm = normalizeRecord(v);
+      if (norm) migrated[k] = norm;
+    }
+    state.statuses = migrated;
   } catch (_) {}
   try {
     state.notes = JSON.parse(localStorage.getItem(STORAGE_KEY_NOTES) || '{}');
   } catch (_) {}
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}');
-    if (saved.scope === 'daily' || saved.scope === 'chapter') state.scope = saved.scope;
+    if (['review', 'daily', 'chapter'].includes(saved.scope)) state.scope = saved.scope;
     if ([20, 30, 40, 50].includes(saved.dailySize)) state.dailySize = saved.dailySize;
     if (Number.isInteger(saved.dayIndex) && saved.dayIndex >= 1) state.dayIndex = saved.dayIndex;
     if (typeof saved.chapter === 'string') state.chapter = saved.chapter;
+    if ([0, 60, 80, 120].includes(saved.reviewLimit)) state.reviewLimit = saved.reviewLimit;
     if (saved.viewMode === 'list' || saved.viewMode === 'flashcard') state.viewMode = saved.viewMode;
   } catch (_) {}
 }
 
-function setWordStatus(word, mark) {
-  const current = getWordStatus(word);
-  const next = current === mark ? 'none' : mark;
-  if (next === 'none') delete state.statuses[word];
-  else state.statuses[word] = { status: next, updatedAt: new Date().toISOString() };
+function applyEbbinghausMark(word, mark) {
+  const today = todayStr();
+  const cur = getRecord(word) || { stage: 0, lapses: 0 };
+  let nextRec;
+
+  if (mark === 'known') {
+    const nextStage = Math.min(6, (cur.stage || 0) + 1);
+    const days = EBBINGHAUS_INTERVALS[nextStage - 1];
+    nextRec = {
+      status: 'known',
+      stage: nextStage,
+      nextReview: addDays(today, days),
+      lapses: cur.lapses || 0,
+      updatedAt: new Date().toISOString()
+    };
+    showToast(nextStage >= 6 ? '已进入长期掌握（30天后复查）' : '已掌握 · ' + days + ' 天后复习');
+  } else if (mark === 'fuzzy') {
+    const nextStage = Math.max(1, (cur.stage || 1) - 1);
+    nextRec = {
+      status: 'fuzzy',
+      stage: nextStage,
+      nextReview: addDays(today, 1),
+      lapses: (cur.lapses || 0) + 1,
+      updatedAt: new Date().toISOString()
+    };
+    showToast('已标模糊 · 明天再次复习');
+  } else {
+    nextRec = {
+      status: 'unknown',
+      stage: 0,
+      nextReview: today,
+      lapses: (cur.lapses || 0) + 1,
+      updatedAt: new Date().toISOString()
+    };
+    showToast(state.scope === 'review' ? '已放入本轮末尾重考' : '已加入今日复习队列');
+  }
+
+  state.statuses[word] = nextRec;
   persistStatuses();
+
+  // Update review queue dynamically
+  if (state.scope === 'review') {
+    const idx = state.reviewQueue.indexOf(word);
+    if (idx !== -1) state.reviewQueue.splice(idx, 1);
+    if (mark === 'unknown') {
+      state.reviewQueue.push(word);
+    }
+    state.fcRevealed = false;
+  }
+
   render();
 }
 
@@ -378,6 +616,14 @@ function saveNote(word, noteText) {
   showToast('记忆笔记已保存');
 }
 
+function applyScopeUI() {
+  el.scopeMode.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.scope === state.scope));
+  el.dailyControls.classList.toggle('hidden', state.scope !== 'daily');
+  el.chapterControls.classList.toggle('hidden', state.scope !== 'chapter');
+  el.reviewControls.classList.toggle('hidden', state.scope !== 'review');
+  el.reviewBanner.classList.toggle('hidden', state.scope !== 'review');
+}
+
 function bindEvents() {
   el.scopeMode.addEventListener('click', (e) => {
     const btn = e.target.closest('.seg-btn');
@@ -385,9 +631,10 @@ function bindEvents() {
     state.scope = btn.dataset.scope;
     state.fcIndex = 0;
     state.fcRevealed = false;
-    el.scopeMode.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b === btn));
-    el.dailyControls.classList.toggle('hidden', state.scope !== 'daily');
-    el.chapterControls.classList.toggle('hidden', state.scope !== 'chapter');
+    if (state.scope === 'review') {
+      rebuildReviewQueue();
+    }
+    applyScopeUI();
     persistPrefs();
     render();
   });
@@ -451,6 +698,15 @@ function bindEvents() {
     render();
   });
 
+  el.reviewLimitSelect.addEventListener('change', () => {
+    state.reviewLimit = Number(el.reviewLimitSelect.value);
+    rebuildReviewQueue();
+    state.fcIndex = 0;
+    state.fcRevealed = false;
+    persistPrefs();
+    render();
+  });
+
   el.searchInput.addEventListener('input', () => {
     state.search = el.searchInput.value;
     state.fcIndex = 0;
@@ -488,10 +744,10 @@ function bindEvents() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'ielts-vocab-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.download = 'ielts-vocab-backup-' + todayStr() + '.json';
     a.click();
     URL.revokeObjectURL(url);
-    showToast('已导出进度与笔记备份');
+    showToast('已导出进度与艾宾浩斯排期备份');
   });
 
   el.importBtn.addEventListener('click', () => el.importFile.click());
@@ -501,13 +757,17 @@ function bindEvents() {
     try {
       const parsed = JSON.parse(await file.text());
       if (parsed.statuses && typeof parsed.statuses === 'object') {
-        state.statuses = { ...state.statuses, ...parsed.statuses };
+        for (const [k, v] of Object.entries(parsed.statuses)) {
+          const norm = normalizeRecord(v);
+          if (norm) state.statuses[k] = norm;
+        }
         persistStatuses();
       }
       if (parsed.notes && typeof parsed.notes === 'object') {
         state.notes = { ...state.notes, ...parsed.notes };
         persistNotes();
       }
+      rebuildReviewQueue();
       render();
       showToast('备份导入成功！');
     } catch (_) {
@@ -520,7 +780,7 @@ function bindEvents() {
   el.listView.addEventListener('click', (e) => {
     const markBtn = e.target.closest('.mark-btn');
     if (markBtn) {
-      setWordStatus(markBtn.dataset.word, markBtn.dataset.mark);
+      applyEbbinghausMark(markBtn.dataset.word, markBtn.dataset.mark);
       return;
     }
     const meaningBox = e.target.closest('[data-role="meaning"]');
@@ -573,8 +833,9 @@ function bindEvents() {
       const items = getFilteredWords();
       const item = items[state.fcIndex];
       if (!item) return;
-      setWordStatus(item.word, btn.dataset.mark);
-      if (state.fcIndex < items.length - 1) {
+      const wasReview = state.scope === 'review';
+      applyEbbinghausMark(item.word, btn.dataset.mark);
+      if (!wasReview && state.fcIndex < items.length - 1) {
         state.fcIndex++;
         state.fcRevealed = false;
         render();
@@ -620,8 +881,9 @@ function bindEvents() {
       const map = { '1': 'unknown', '2': 'fuzzy', '3': 'known' };
       const item = items[state.fcIndex];
       if (item) {
-        setWordStatus(item.word, map[e.key]);
-        if (state.fcIndex < items.length - 1) {
+        const wasReview = state.scope === 'review';
+        applyEbbinghausMark(item.word, map[e.key]);
+        if (!wasReview && state.fcIndex < items.length - 1) {
           state.fcIndex++;
           state.fcRevealed = false;
           render();
@@ -642,34 +904,31 @@ async function init() {
   const res = await fetch('./data/vocab.json');
   const data = await res.json();
   const chapters = data.chapters || [];
-  let cachedCount = 0;
 
   state.words = (data.words || []).map((row, idx) => {
     const word = row[0];
     const exList = (row[4] || []).map((p) => ({ en: p[0], zh: p[1] || '' }));
-    if (exList.length > 0) {
-      state.examples[word] = exList;
-      cachedCount++;
-    }
-    return {
+    if (exList.length > 0) state.examples[word] = exList;
+    const obj = {
       id: idx + 1,
       word,
       meaning: row[1] || '',
       title: chapters[row[2]] || '未分类',
       phonetic: row[3] || ''
     };
+    state.wordMap.set(word, obj);
+    return obj;
   });
-  state.cachedExamples = cachedCount;
   state.totalWords = state.words.length;
 
   el.dailySizeSelect.value = String(state.dailySize);
+  el.reviewLimitSelect.value = String(state.reviewLimit);
   populateDaySelect();
   populateChapterSelect();
   el.chapterSelect.value = state.chapter;
 
-  el.scopeMode.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.scope === state.scope));
-  el.dailyControls.classList.toggle('hidden', state.scope !== 'daily');
-  el.chapterControls.classList.toggle('hidden', state.scope !== 'chapter');
+  rebuildReviewQueue();
+  applyScopeUI();
   el.viewMode.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === state.viewMode));
 
   render();

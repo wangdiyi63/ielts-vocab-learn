@@ -1,7 +1,7 @@
 {
   "name": "雅思真经 · 例句背词本",
   "short_name": "雅思背词",
-  "description": "3,600+ 雅思核心词离线双语例句背词本",
+  "description": "3,600+ 雅思核心词离线双语例句背词本（含艾宾浩斯复习曲线）",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#f6f5f1",

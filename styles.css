@@ -26,6 +26,32 @@
   padding: 0;
 }
 
+button,
+a,
+.pill,
+.seg-btn,
+.mark-btn,
+.nav-btn,
+.icon-btn,
+.reveal-btn,
+.cloze-blank,
+.meaning-box,
+.toggle-chip {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+.pill,
+.seg-btn,
+.mark-btn,
+.nav-btn,
+.icon-btn,
+.reveal-btn {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   background: var(--bg);
@@ -631,8 +657,120 @@ input[type="text"]:focus {
 }
 
 .fc-actions .mark-btn {
-  padding: 10px 12px;
-  font-size: 0.95rem;
+  padding: 10px 8px;
+  font-size: 0.94rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.mark-sub {
+  font-size: 0.72rem;
+  font-weight: 400;
+  opacity: 0.82;
+}
+
+/* Ebbinghaus Review UI */
+.due-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 4px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: var(--unknown);
+  color: #fff;
+}
+
+.due-badge.clear {
+  background: var(--known);
+}
+
+.review-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: var(--accent-soft);
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  color: #1e3a8a;
+}
+
+.forecast-items {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.forecast-items strong {
+  font-weight: 700;
+}
+
+.memory-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.stage-dots {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+
+.stage-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+
+.stage-dot.filled {
+  background: var(--known);
+}
+
+.stage-dot.fuzzy-fill {
+  background: var(--fuzzy);
+}
+
+.mem-tag {
+  font-size: 0.72rem;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-weight: 500;
+}
+
+.mem-tag-due {
+  background: var(--unknown-bg);
+  color: var(--unknown);
+}
+
+.mem-tag-stubborn {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.mem-tag-next {
+  background: var(--bg);
+  color: var(--text-muted);
+}
+
+.mem-tag-mastered {
+  background: var(--known-bg);
+  color: var(--known);
 }
 
 .fc-nav {
