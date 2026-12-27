@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" id="themeColorMeta" content="#f6f5f1" />
+  <title>雅思阅读 538 · 同义替换刷题场</title>
+  <link rel="stylesheet" href="./538.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand-row">
+        <a href="./" class="back-pill" title="返回背词本">← 词本</a>
+        <h1>538 同义替换</h1>
+      </div>
+      <div class="top-actions">
+        <span class="combo-chip hidden" id="comboChip">🔥 0连击</span>
+        <button type="button" class="chip-btn" id="themeToggleBtn">🌙</button>
+      </div>
+    </header>
+
+    <section class="control-card">
+      <div class="bar-row">
+        <div class="segmented" id="modeSwitch">
+          <button type="button" class="seg-btn active" data-mode="quiz">四选一</button>
+          <button type="button" class="seg-btn" data-mode="cards">气泡卡</button>
+        </div>
+
+        <select id="tierSelect">
+          <option value="all">全部考点词</option>
+          <option value="1">第一类 · 必背20</option>
+          <option value="2">第二类 · 高频</option>
+          <option value="3">第三类 · 拓展</option>
+          <option value="wrong">错题本 (<span id="wrongOptCnt">0</span>)</option>
+        </select>
+      </div>
+
+      <div class="progress-wrap">
+        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+        <span class="progress-text" id="progressText">本轮 0 / 10</span>
+      </div>
+    </section>
+
+    <!-- Mode 1: 双向四选一 -->
+    <main id="quizView" class="stage">
+      <div class="quiz-card">
+        <div class="card-meta">
+          <span class="tier-pill" id="qTier">第一类</span>
+          <span class="dir-pill" id="qDir">考点词 → 找替换词</span>
+        </div>
+
+        <div class="prompt-box" id="qPromptBox">
+          <div class="prompt-word" id="qWord">加载中...</div>
+          <div class="prompt-hint" id="qHint">点一下偷看中文提示</div>
+        </div>
+
+        <div class="options-grid" id="qOptions"></div>
+
+        <div class="answer-reveal hidden" id="qReveal">
+          <div class="reveal-head">
+            <strong id="qFullWord"></strong>
+            <span id="qFullMeaning"></span>
+          </div>
+          <div class="syn-bubbles" id="qAllSyns"></div>
+          <div class="note-banner hidden" id="qNote"></div>
+          <button type="button" class="primary-btn" id="qNextBtn">下一题 →</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Mode 2: 气泡速记卡 -->
+    <main id="cardsView" class="stage hidden">
+      <div class="cards-toolbar">
+        <input type="text" id="cSearch" placeholder="搜考点词、替换词或中文..." autocomplete="off" />
+        <label class="toggle-chip">
+          <input type="checkbox" id="cMaskToggle" />
+          <span>遮住替换词自测</span>
+        </label>
+      </div>
+      <div class="cards-grid" id="cGrid"></div>
+    </main>
+
+    <!-- Round Clear Modal -->
+    <div class="overlay hidden" id="clearOverlay">
+      <div class="modal">
+        <div class="modal-emoji" id="clearEmoji">🎉</div>
+        <h2 id="clearTitle">本轮 10 题通关！</h2>
+        <p id="clearDesc">正确率 90% · 手感火热</p>
+        <button type="button" class="primary-btn" id="clearNextBtn">再来一轮 →</button>
+      </div>
+    </div>
+
+    <div class="toast hidden" id="toast"></div>
+  </div>
+
+  <script src="./538.js"></script>
+</body>
+</html>

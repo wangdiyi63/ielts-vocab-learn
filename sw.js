@@ -1,12 +1,16 @@
-const CACHE_NAME = 'ielts-vocab-v6-1798386292750';
+const CACHE_NAME = 'ielts-vocab-v7-1798387579049';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './538.html',
+  './538.css',
+  './538.js',
   './manifest.json',
   './icon.svg',
-  './data/vocab.json'
+  './data/vocab.json',
+  './data/538.json'
 ];
 
 self.addEventListener('install', (event) => {
