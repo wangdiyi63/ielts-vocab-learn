@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="雅思背词" />
+  <meta name="theme-color" content="#f6f5f1" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <title>雅思真经 · 例句背词本</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>雅思真经 · 例句背词本</h1>
+        <p class="subtitle">离线双语例句 · 每日 40 词计划（支持 iPhone 添加到主屏幕）</p>
+      </div>
+      <div class="stats-bar" id="statsBar">
+        <div class="stat-pill"><span class="dot dot-known"></span>已掌握 <strong id="statKnown">0</strong></div>
+        <div class="stat-pill"><span class="dot dot-fuzzy"></span>模糊 <strong id="statFuzzy">0</strong></div>
+        <div class="stat-pill"><span class="dot dot-unknown"></span>生词 <strong id="statUnknown">0</strong></div>
+        <div class="stat-pill stat-muted">离线例句 <strong id="statCached">0</strong>/<span id="statTotal">0</span></div>
+      </div>
+    </header>
+
+    <section class="toolbar">
+      <div class="toolbar-row">
+        <div class="segmented" id="scopeMode">
+          <button type="button" class="seg-btn active" data-scope="daily">每日计划</button>
+          <button type="button" class="seg-btn" data-scope="chapter">按章节</button>
+        </div>
+
+        <div class="scope-controls" id="dailyControls">
+          <label class="inline-label">每天
+            <select id="dailySizeSelect">
+              <option value="20">20 词</option>
+              <option value="30">30 词</option>
+              <option value="40" selected>40 词</option>
+              <option value="50">50 词</option>
+            </select>
+          </label>
+          <div class="day-nav">
+            <button type="button" class="icon-btn" id="prevDayBtn" title="上一天">←</button>
+            <select id="daySelect"></select>
+            <button type="button" class="icon-btn" id="nextDayBtn" title="下一天">→</button>
+          </div>
+        </div>
+
+        <div class="scope-controls hidden" id="chapterControls">
+          <select id="chapterSelect"></select>
+        </div>
+
+        <div class="search-box">
+          <input type="text" id="searchInput" placeholder="搜索英文单词或中文释义..." autocomplete="off" />
+        </div>
+
+        <div class="segmented" id="viewMode">
+          <button type="button" class="seg-btn active" data-view="list">列表卡片</button>
+          <button type="button" class="seg-btn" data-view="flashcard">专注闪卡</button>
+        </div>
+      </div>
+
+      <div class="toolbar-row toolbar-secondary">
+        <div class="filter-pills" id="statusFilter">
+          <button type="button" class="pill active" data-status="all">全部 <span class="badge" id="cntAll">0</span></button>
+          <button type="button" class="pill" data-status="unlearned">未打卡 <span class="badge" id="cntUnlearned">0</span></button>
+          <button type="button" class="pill pill-unknown" data-status="unknown">生词本 <span class="badge" id="cntUnknown">0</span></button>
+          <button type="button" class="pill pill-fuzzy" data-status="fuzzy">模糊 <span class="badge" id="cntFuzzy">0</span></button>
+          <button type="button" class="pill pill-known" data-status="known">已掌握 <span class="badge" id="cntKnown">0</span></button>
+        </div>
+
+        <div class="study-toggles">
+          <label class="toggle-chip">
+            <input type="checkbox" id="hideMeaningToggle" />
+            <span>遮住释义自测</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="clozeToggle" />
+            <span>例句挖空</span>
+          </label>
+          <div class="backup-actions">
+            <button type="button" class="subtle-btn" id="exportBtn" title="导出进度与笔记">导出备份</button>
+            <button type="button" class="subtle-btn" id="importBtn" title="导入进度与笔记">导入恢复</button>
+            <input type="file" id="importFile" accept="application/json" class="hidden" />
+          </div>
+        </div>
+      </div>
+
+      <div class="progress-track-wrap">
+        <div class="progress-track">
+          <div class="progress-fill" id="groupProgressFill"></div>
+        </div>
+        <span class="progress-text" id="groupProgressText">本组掌握 0 / 0</span>
+      </div>
+    </section>
+
+    <main id="listView" class="word-list">
+      <div class="empty-state">正在加载词库与离线例句...</div>
+    </main>
+
+    <main id="flashcardView" class="flashcard-stage hidden">
+      <div class="flashcard" id="flashcardBox">
+        <div class="fc-top">
+          <span class="fc-chapter" id="fcChapter"></span>
+          <span class="fc-counter" id="fcCounter">1 / 40</span>
+        </div>
+        <div class="fc-word-wrap">
+          <div class="fc-word" id="fcWord"></div>
+          <div class="fc-phonetic" id="fcPhonetic"></div>
+        </div>
+        <div class="fc-reveal-area" id="fcRevealArea">
+          <button type="button" class="reveal-btn" id="fcRevealBtn">点击或按空格查看释义与例句</button>
+        </div>
+        <div class="fc-back hidden" id="fcBack">
+          <div class="fc-meaning" id="fcMeaning"></div>
+          <div class="fc-examples" id="fcExamples"></div>
+          <div class="fc-note-wrap">
+            <input type="text" id="fcNoteInput" class="note-input" placeholder="写一句自己的联想或谐音记忆笔记（回车保存）..." />
+          </div>
+        </div>
+        <div class="fc-actions">
+          <button type="button" class="mark-btn mark-unknown" data-mark="unknown">1 不认识</button>
+          <button type="button" class="mark-btn mark-fuzzy" data-mark="fuzzy">2 模糊</button>
+          <button type="button" class="mark-btn mark-known" data-mark="known">3 已掌握</button>
+        </div>
+        <div class="fc-nav">
+          <button type="button" class="nav-btn" id="fcPrevBtn">← 上一个</button>
+          <span class="shortcut-hint">点「不认识/模糊/已掌握」自动下一词</span>
+          <button type="button" class="nav-btn" id="fcNextBtn">下一个 →</button>
+        </div>
+      </div>
+    </main>
+
+    <div class="toast hidden" id="toast"></div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
