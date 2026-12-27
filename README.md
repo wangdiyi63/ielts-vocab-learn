@@ -3,6 +3,11 @@
 基于 [LynnShaw/vocabulary_for_ielts](https://github.com/LynnShaw/vocabulary_for_ielts) 整理的 3,635 个雅思核心词离线背词网页，支持 iPhone / 安卓添加到主屏幕离线使用。
 
 - **在线访问**：https://wangdiyi63.github.io/ielts-vocab-learn/
+- **词库来源**：https://github.com/LynnShaw/vocabulary_for_ielts
+
+## 词库来源说明
+
+本项目的词表数据（单词、音标、释义与章节分类）来源于开源项目：[https://github.com/LynnShaw/vocabulary_for_ielts](https://github.com/LynnShaw/vocabulary_for_ielts)（雅思词汇真经）。本项目在此基础上补充了中英双语例句、每日 40 词计划、挖空自测、专注闪卡与离线 PWA 支持。
 
 ## 功能特点
 
